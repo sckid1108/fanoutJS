@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Compiled build outputs & release archives (attached to GitHub Releases / built via `npm run build`)
+dist/
+extension/dist/
+release/
+*.tgz
+*.zip
+
+# Local internal review working notes
+fanoutJS-v*-review-and-fix-plan-*.md
+docs/fanoutJS-v*-review-and-fix-plan-*.md
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

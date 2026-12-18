@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>fanoutJS — Zero-Key Metasearch &amp; Markdown Reader</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --panel-2: #0b1220;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-2: #6366f1;
+        --ok: #22c55e;
+        --warn: #f59e0b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        background: rgba(15, 23, 42, 0.92);
+        padding: 14px 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 1.05rem;
+      }
+      .badge {
+        font-size: 0.75rem;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.14);
+        color: var(--accent);
+        border: 1px solid rgba(56, 189, 248, 0.32);
+        font-weight: 600;
+      }
+      .badge.ok {
+        background: rgba(34, 197, 94, 0.14);
+        color: var(--ok);
+        border-color: rgba(34, 197, 94, 0.35);
+      }
+      main {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 20px;
+        display: grid;
+        gap: 16px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .tabs {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      button, select, input {
+        font: inherit;
+      }
+      .tab-btn {
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+        padding: 7px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .tab-btn.active {
+        background: var(--accent-2);
+        border-color: var(--accent-2);
+        color: #fff;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .grow {
+        flex: 1 1 320px;
+      }
+      input[type="text"], input[type="url"], select {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 9px 12px;
+      }
+      .primary-btn {
+        background: linear-gradient(135deg, #0284c7, #4f46e5);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 9px 18px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .primary-btn:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      .ghost-btn {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 5px 11px;
+        font-size: 0.82rem;
+        cursor: pointer;
+      }
+      .ghost-btn:hover {
+        border-color: var(--accent);
+      }
+      .controls-grid {
+        margin-top: 10px;
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .hit-list {
+        display: grid;
+        gap: 12px;
+      }
+      .hit-item {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 13px 15px;
+      }
+      .hit-item h3 {
+        margin: 0 0 4px;
+        font-size: 1rem;
+      }
+      .hit-item h3 a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .hit-meta {
+        font-size: 0.78rem;
+        color: var(--muted);
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      .engine-tag {
+        background: rgba(99, 102, 241, 0.18);
+        color: #c7d2fe;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 0.73rem;
+      }
+      pre.output-box {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 540px;
+        overflow: auto;
+        font-family: "JetBrains Mono", Consolas, monospace;
+        font-size: 0.83rem;
+        margin: 10px 0 0;
+      }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span>⚡ fanoutJS</span>
+        <span class="badge">Zero-Key RRF + Readability + Turndown</span>
+        <span class="badge ok">MV3 &lt;all_urls&gt; Active</span>
+      </div>
+      <div class="row" id="savings-pill">
+        <span class="badge" id="stats-summary">0 searches · 0% token reduction</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="tabs">
+          <button class="tab-btn active" id="tab-search" type="button">🔎 Metasearch (web_search)</button>
+          <button class="tab-btn" id="tab-reader" type="button">📄 Full-Page Reader (web_fetch)</button>
+        </div>
+
+        <div class="controls-grid" id="shared-controls" style="margin-bottom: 12px">
+          <label>
+            <input id="search-fresh" type="checkbox" />
+            Force fresh (bypass cache)
+          </label>
+          <label>
+            Export format:
+            <select id="export-format">
+              <option value="markdown" selected>Markdown</option>
+              <option value="json">JSON</option>
+              <option value="html">HTML</option>
+              <option value="csv">CSV</option>
+              <option value="rss">RSS 2.0</option>
+            </select>
+          </label>
+        </div>
+
+        <form id="search-form">
+          <div class="row">
+            <input
+              id="search-query"
+              class="grow"
+              type="text"
+              placeholder="Search across zero-key APIs &amp; crawlers (e.g. TypeScript Readability Turndown RRF BM25)..."
+              required
+            />
+            <select id="search-preset" title="Zero-key engine preset">
+              <option value="agent" selected>Preset: Agent Burst-Safe (Recommended)</option>
+              <option value="open_apis">Preset: Zero-Key Open APIs Only</option>
+              <option value="general">Preset: General Web</option>
+              <option value="dev">Preset: Dev &amp; Code</option>
+              <option value="science">Preset: Science (arXiv/PubMed/OpenAlex)</option>
+              <option value="packages">Preset: Packages (npm/PyPI/crates/Docker)</option>
+              <option value="news">Preset: News Feeds</option>
+              <option value="media">Preset: Images &amp; Video</option>
+              <option value="all">Preset: All 41 Engines</option>
+            </select>
+            <button class="primary-btn" id="search-submit" type="submit">Fan-Out Search</button>
+          </div>
+          <div class="controls-grid">
+            <label>
+              Engines override:
+              <input
+                id="search-engines"
+                type="text"
+                placeholder="e.g. wikipedia,marginalia,brave,github"
+                style="width: 250px"
+              />
+            </label>
+            <label>
+              <input id="search-deep" type="checkbox" checked />
+              Deep-read &amp; BM25 compress top 3 pages
+            </label>
+          </div>
+        </form>
+
+        <form id="reader-form" class="hidden">
+          <div class="row">
+            <input
+              id="reader-url"
+              class="grow"
+              type="url"
+              placeholder="https://example.com/article-or-docs"
+              required
+            />
+            <input
+              id="reader-focus"
+              type="text"
+              placeholder="Optional focus query for BM25 compression"
+              style="width: 280px"
+            />
+            <button class="primary-btn" id="reader-submit" type="submit">Extract Markdown</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card" id="results-panel">
+        <div class="row" style="justify-content: space-between; margin-bottom: 10px">
+          <div id="status-line" style="color: var(--muted); font-size: 0.88rem">
+            Ready. Running natively inside MV3 extension with zero CORS restrictions.
+          </div>
+          <div class="row">
+            <button class="ghost-btn" id="copy-export-btn" type="button">Copy Formatted Output</button>
+            <button class="ghost-btn" id="download-export-btn" type="button">Download File</button>
+          </div>
+        </div>
+
+        <div id="hits-container" class="hit-list"></div>
+        <pre id="raw-output" class="output-box hidden"></pre>
+      </section>
+    </main>
+
+    <script type="module" src="./dist/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,1346 @@
+import {
+  beginCacheWriteOrderTicket,
+  CacheOrderDomain,
+  deleteCacheEntryIfAtMostSeq,
+  encodeCacheNamespaceToken,
+  encodePageNamespacePrefix,
+  getActiveOrderTrackingStats,
+  type RequestOrderTicket,
+  runInStoreArrivalOrder,
+} from "./cache/order-tracker.js";
+import {
+  ChromeStorageCacheStore,
+  cloneCachePayload,
+  MemoryCacheStore,
+  type ChromeStorageAreaLike,
+  type ChromeStorageCacheOptions,
+} from "./cache/stores.js";
+import {
+  classifyQueryVolatility,
+  computeParaphraseSimilarity,
+  extractQuerySignatureTokens,
+  normalizeQueryKey,
+} from "./cache/ttl-policy.js";
+import {
+  ALL_CATEGORIES,
+  ALL_ENGINE_IDS,
+  DEFAULT_SETTINGS,
+  ENGINE_PRESETS,
+  MAX_TIMEOUT_MS,
+  parseCategoriesParam,
+  parseEnginesParam,
+  parseSettingsYaml,
+  validateFanoutSettings,
+} from "./config/settings.js";
+import {
+  DEFAULT_CRAWL_MAX_DEPTH,
+  DEFAULT_CRAWL_MAX_PAGES,
+  evaluateSiteScope,
+  executeWebCrawl,
+  executeWebMap,
+  MAX_CRAWL_MAX_DEPTH,
+  MAX_CRAWL_MAX_PAGES,
+} from "./crawler/site-crawler.js";
+import { executeCheckEngines } from "./diagnostics/engine-checker.js";
+import { EngineRegistry } from "./engines/engine-registry.js";
+import {
+  assertNoMediaWikiApiError,
+  assertValidLanguageOption,
+  buildVerifiedWikimediaUrl,
+  EngineBlockedError,
+} from "./engines/open-api-engines.js";
+import {
+  exportFetchedDocument,
+  exportSearchResponse,
+  exportSearchResponseWithMetrics,
+} from "./export/formatters.js";
+import {
+  canonicalizeUrl,
+  normalizeHttpUrl,
+  unwrapSearchRedirectUrl,
+} from "./fusion/canonical-url.js";
+import { fuseResultsWithRrf } from "./fusion/rrf.js";
+import { LocalDocumentIndex, type LocalDocumentIndexOptions } from "./index/local-index.js";
+import { scoreTextsWithBm25, stemToken, tokenizeForBm25 } from "./ranker/bm25.js";
+import {
+  findUnclosedCodeFence,
+  isClosingCodeFence,
+  matchAtxHeading,
+  matchOpeningCodeFence,
+  splitIntoSentences,
+  splitMarkdownIntoUnits,
+} from "./ranker/chunker.js";
+import {
+  CHARS_PER_TOKEN,
+  buildBudgetedSearchContext,
+  compressDocumentForQuery,
+  estimateTokens,
+  sliceToCodePointBoundary,
+  truncateTextToTokenBudget,
+} from "./ranker/compressor.js";
+import { IsomorphicDomParser } from "./reader/dom-parser.js";
+import { extractReadableHtml } from "./reader/readability-extract.js";
+import { htmlToCleanMarkdown } from "./reader/turndown-gfm.js";
+import {
+  executeWebFetch,
+  getFetchedPageDependencyMeta,
+  isPageCacheEntrySupersededInMemory,
+  type SearchDeepReadDependency,
+  type StoredCachedFetchedDocument,
+  UnsupportedMediaTypeError,
+} from "./reader/web-fetch.js";
+import {
+  evaluateRobotsTxt,
+  normalizeRobotsPathEncoding,
+  parseRobotsTxt,
+  RobotsBlockedError,
+  RobotsTxtPolicy,
+} from "./security/robots-txt.js";
+import {
+  assertSafePublicHttpUrl,
+  getPrivateOrReservedHostReason,
+  isHostExplicitlyAllowlisted,
+  isIpLiteralHostname,
+  isPrivateOrReservedHost,
+  normalizePublicHttpUrl,
+  resolveAndValidateConnectAddress,
+  SsrfBlockedError,
+  verifySafePublicHttpUrl,
+  type SsrfValidationOptions,
+  type ValidatedConnectTarget,
+} from "./security/ssrf-guard.js";
+import { dispatchFanoutToolCall, FANOUT_LLM_TOOLS } from "./tools/llm-tools.js";
+import { ExtensionBridgeTransport } from "./transport/extension-bridge.js";
+import {
+  extractCharsetFromContentType,
+  NativeFetchTransport,
+  type NativeFetchTransportOptions,
+  type PinnedConnectAdapter,
+  type PinnedConnectionRawResponse,
+  type PinnedConnectionRequest,
+} from "./transport/fetch-transport.js";
+import type {
+  CacheStore,
+  CheckEnginesOptions,
+  DomParserProvider,
+  EngineCheckReport,
+  EngineDefinition,
+  EngineHealthSnapshot,
+  EngineId,
+  ExportFormat,
+  FanoutSettings,
+  FetchedDocument,
+  FetchTransport,
+  FusedSearchHit,
+  IndexedLocalDocument,
+  LocalIndexDocumentInput,
+  LocalIndexSearchOptions,
+  LocalIndexSearchResponse,
+  WebCrawlOptions,
+  WebCrawlResponse,
+  WebFetchOptions,
+  WebMapOptions,
+  WebMapResponse,
+  WebSearchOptions,
+  WebSearchResponse,
+} from "./types.js";
+
+function isSearchCacheMutationSuperseded(
+  domain: CacheOrderDomain,
+  scopePrefix: string,
+  exactCacheKey: string,
+  querySigTokens: string[],
+  requestSeq: number
+): boolean {
+  if ((domain.latestKeySeq.get(exactCacheKey) ?? 0) > requestSeq) {
+    return true;
+  }
+  const ops = domain.recentSearchOps.get(scopePrefix);
+  if (!ops) return false;
+  for (const op of ops) {
+    if (op.seq <= requestSeq) continue;
+    if (op.exactKey === exactCacheKey) return true;
+    if (
+      op.isEmpty &&
+      querySigTokens.length > 0 &&
+      op.tokens.length > 0 &&
+      computeParaphraseSimilarity(querySigTokens, op.tokens) >= op.threshold
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export const FANOUT_VERSION = "1.1.4";
+
+export * from "./types.js";
+export type {
+  ChromeStorageAreaLike,
+  ChromeStorageCacheOptions,
+  LocalDocumentIndexOptions,
+  NativeFetchTransportOptions,
+  PinnedConnectAdapter,
+  PinnedConnectionRawResponse,
+  PinnedConnectionRequest,
+  SsrfValidationOptions,
+  ValidatedConnectTarget,
+};
+export {
+  ALL_ENGINE_IDS,
+  ALL_CATEGORIES,
+  DEFAULT_SETTINGS,
+  ENGINE_PRESETS,
+  MAX_TIMEOUT_MS,
+  parseEnginesParam,
+  parseCategoriesParam,
+  parseSettingsYaml,
+  validateFanoutSettings,
+  NativeFetchTransport,
+  extractCharsetFromContentType,
+  ExtensionBridgeTransport,
+  assertNoMediaWikiApiError,
+  assertValidLanguageOption,
+  buildVerifiedWikimediaUrl,
+  EngineBlockedError,
+  IsomorphicDomParser,
+  extractReadableHtml,
+  htmlToCleanMarkdown,
+  UnsupportedMediaTypeError,
+  SsrfBlockedError,
+  getPrivateOrReservedHostReason,
+  isPrivateOrReservedHost,
+  isHostExplicitlyAllowlisted,
+  isIpLiteralHostname,
+  assertSafePublicHttpUrl,
+  resolveAndValidateConnectAddress,
+  verifySafePublicHttpUrl,
+  normalizePublicHttpUrl,
+  RobotsBlockedError,
+  normalizeRobotsPathEncoding,
+  parseRobotsTxt,
+  evaluateRobotsTxt,
+  RobotsTxtPolicy,
+  DEFAULT_CRAWL_MAX_PAGES,
+  MAX_CRAWL_MAX_PAGES,
+  DEFAULT_CRAWL_MAX_DEPTH,
+  MAX_CRAWL_MAX_DEPTH,
+  evaluateSiteScope,
+  executeWebMap,
+  executeWebCrawl,
+  executeCheckEngines,
+  LocalDocumentIndex,
+  canonicalizeUrl,
+  normalizeHttpUrl,
+  unwrapSearchRedirectUrl,
+  fuseResultsWithRrf,
+  splitMarkdownIntoUnits,
+  splitIntoSentences,
+  matchOpeningCodeFence,
+  isClosingCodeFence,
+  matchAtxHeading,
+  findUnclosedCodeFence,
+  scoreTextsWithBm25,
+  tokenizeForBm25,
+  stemToken,
+  CHARS_PER_TOKEN,
+  sliceToCodePointBoundary,
+  compressDocumentForQuery,
+  buildBudgetedSearchContext,
+  truncateTextToTokenBudget,
+  estimateTokens,
+  classifyQueryVolatility,
+  computeParaphraseSimilarity,
+  extractQuerySignatureTokens,
+  normalizeQueryKey,
+  MemoryCacheStore,
+  ChromeStorageCacheStore,
+  cloneCachePayload,
+  deleteCacheEntryIfAtMostSeq,
+  getActiveOrderTrackingStats,
+  exportSearchResponse,
+  exportFetchedDocument,
+  EngineRegistry,
+  FANOUT_LLM_TOOLS,
+  dispatchFanoutToolCall,
+};
+
+export interface FanoutClientConfig {
+  transport?: FetchTransport;
+  dom?: DomParserProvider;
+  cache?: CacheStore;
+  /** Optional namespace isolating shared cache entries across distinct client deployments */
+  cacheNamespace?: string;
+  settings?: Partial<FanoutSettings>;
+  settingsYaml?: string;
+  extraEngines?: EngineDefinition[];
+  /** Paraphrase token Jaccard threshold for semantic cache hits (default: 0.8) */
+  semanticCacheThreshold?: number;
+  /** Explicit allowlist of private/LAN hostnames permitted when `blockPrivateNetworks` is true */
+  allowedHosts?: readonly string[];
+  /** Optional async DNS resolver hook to guard against DNS-rebinding to private/reserved IPs */
+  dnsLookup?: (hostname: string) => Promise<string[]>;
+  /** Optional pre-populated `LocalDocumentIndex` instance for offline/hybrid BM25 retrieval */
+  localIndex?: LocalDocumentIndex;
+  /** Automatically index every document retrieved via `webFetch()` or deep-read into `localIndex` */
+  autoIndexFetchedPages?: boolean;
+}
+
+export interface SavingsMetrics {
+  totalSearches: number;
+  cacheHits: number;
+  totalFetches: number;
+  rawTokensProcessed: number;
+  compressedTokensReturned: number;
+  tokensSaved: number;
+  savingsPct: number;
+}
+
+export class FanoutClient {
+  public readonly transport: FetchTransport;
+  public readonly dom: DomParserProvider;
+  public readonly cache: CacheStore;
+  public readonly registry: EngineRegistry;
+  public readonly localIndex: LocalDocumentIndex;
+  public readonly robotsPolicy: RobotsTxtPolicy;
+  public settings: FanoutSettings;
+  private readonly semanticCacheThreshold: number;
+  private readonly cacheNamespace: string;
+  private readonly allowedHosts?: readonly string[];
+  private readonly dnsLookup?: (hostname: string) => Promise<string[]>;
+  private readonly autoIndexFetchedPages: boolean;
+
+  private stats: SavingsMetrics = {
+    totalSearches: 0,
+    cacheHits: 0,
+    totalFetches: 0,
+    rawTokensProcessed: 0,
+    compressedTokensReturned: 0,
+    tokensSaved: 0,
+    savingsPct: 0,
+  };
+
+  constructor(config?: FanoutClientConfig) {
+    this.registry = new EngineRegistry(config?.extraEngines);
+    const allowedIds = new Set<string>(this.registry.listDefinitions().map((d) => d.id));
+
+    const baseSettings = config?.settingsYaml
+      ? parseSettingsYaml(config.settingsYaml, { allowedEngineIds: allowedIds })
+      : DEFAULT_SETTINGS;
+
+    const resolvedPreset = config?.settings?.defaultPreset ?? baseSettings.defaultPreset;
+    if (!(resolvedPreset in ENGINE_PRESETS)) {
+      throw new Error(`Unknown defaultPreset: "${String(resolvedPreset)}"`);
+    }
+
+    const resolvedEngines =
+      config?.settings?.engines !== undefined
+        ? parseEnginesParam(config.settings.engines, { strict: true, allowedIds })
+        : config?.settings?.defaultPreset !== undefined
+        ? [...ENGINE_PRESETS[resolvedPreset]]
+        : [...baseSettings.engines];
+    const resolvedFormats = [...(config?.settings?.formats ?? baseSettings.formats)];
+
+    // Defensive copies ensure independent clients never share mutable settings arrays
+    this.settings = validateFanoutSettings({
+      ...baseSettings,
+      ...config?.settings,
+      defaultPreset: resolvedPreset,
+      engines: resolvedEngines,
+      formats: resolvedFormats,
+      reader: { ...baseSettings.reader, ...config?.settings?.reader },
+      ranker: { ...baseSettings.ranker, ...config?.settings?.ranker },
+      cache: { ...baseSettings.cache, ...config?.settings?.cache },
+    });
+
+    this.allowedHosts = config?.allowedHosts ? [...config.allowedHosts] : undefined;
+    this.dnsLookup = config?.dnsLookup;
+    this.transport =
+      config?.transport ??
+      new NativeFetchTransport({
+        blockPrivateNetworks: this.settings.reader.blockPrivateNetworks !== false,
+        allowedHosts: this.allowedHosts,
+        dnsLookup: this.dnsLookup,
+      });
+    this.dom = config?.dom ?? new IsomorphicDomParser();
+    this.cache = config?.cache ?? new MemoryCacheStore();
+    this.localIndex = config?.localIndex ?? new LocalDocumentIndex();
+    this.robotsPolicy = new RobotsTxtPolicy();
+    this.semanticCacheThreshold = config?.semanticCacheThreshold ?? 0.8;
+    this.cacheNamespace = (config?.cacheNamespace ?? "").trim();
+    this.autoIndexFetchedPages = Boolean(config?.autoIndexFetchedPages);
+  }
+
+  /**
+   * Async factory that automatically resolves `linkedom`'s `DOMParser` when running in Node.js/CLI,
+   * while using native `window.DOMParser` in browsers and the unpacked Manifest V3 extension.
+   */
+  static async create(config?: FanoutClientConfig): Promise<FanoutClient> {
+    const dom = config?.dom ?? (await IsomorphicDomParser.create());
+    return new FanoutClient({ ...config, dom });
+  }
+
+  private getSsrfOptions(allowPrivateNetworks?: boolean): SsrfValidationOptions {
+    const blockPrivate =
+      allowPrivateNetworks === true
+        ? false
+        : this.settings.reader.blockPrivateNetworks !== false;
+    return {
+      blockPrivateNetworks: blockPrivate,
+      allowedHosts: this.allowedHosts,
+      dnsLookup: this.dnsLookup,
+    };
+  }
+
+  /**
+   * Full-Page Reader (`web_fetch`):
+   * Passes the target URL through `DOMParser`, `@mozilla/readability`, and `turndown` (GFM)
+   * to extract clean Markdown (or HTML/JSON/CSV/RSS), enforcing SSRF and optional `robots.txt` policies.
+   */
+  async webFetch(url: string, options?: WebFetchOptions): Promise<FetchedDocument> {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error("Request aborted");
+    }
+    this.stats.totalFetches += 1;
+    const doc = await executeWebFetch(
+      url,
+      {
+        transport: this.transport,
+        dom: this.dom,
+        settings: this.settings,
+        cache: this.cache,
+        cacheNamespace: this.cacheNamespace || undefined,
+        robotsPolicy: this.robotsPolicy,
+        localIndex: this.localIndex,
+        autoIndex: this.autoIndexFetchedPages,
+        orderAnchor: this,
+        ssrfOptions: this.getSsrfOptions(options?.allowPrivateNetworks),
+      },
+      options
+    );
+    const returnedTokens =
+      doc.formattedOutput !== undefined
+        ? estimateTokens(doc.formattedOutput)
+        : doc.compressedTokens ?? doc.estimatedTokens;
+    this.recordTokenStats(Math.max(doc.estimatedTokens, returnedTokens), returnedTokens);
+    return doc;
+  }
+
+  /**
+   * Site Mapper (`web_map`):
+   * Discovers, canonicalizes, and deduplicates links from a seed page plus `/robots.txt` `Sitemap:` directives
+   * and `/sitemap.xml`.
+   */
+  async webMap(url: string, options?: WebMapOptions): Promise<WebMapResponse> {
+    return executeWebMap(
+      url,
+      {
+        transport: this.transport,
+        dom: this.dom,
+        settings: this.settings,
+        cache: this.cache,
+        cacheNamespace: this.cacheNamespace || undefined,
+        robotsPolicy: this.robotsPolicy,
+        ssrfOptions: this.getSsrfOptions(options?.allowPrivateNetworks),
+      },
+      options
+    );
+  }
+
+  /**
+   * Bounded Site Crawler (`web_crawl`):
+   * Performs a depth- and page-bounded BFS crawl, enforces SSRF and RFC 9309 `robots.txt` rules,
+   * indexes crawled pages into `this.localIndex`, and ranks/compresses pages globally with Okapi BM25.
+   */
+  async webCrawl(url: string, options?: WebCrawlOptions): Promise<WebCrawlResponse> {
+    const res = await executeWebCrawl(
+      url,
+      {
+        transport: this.transport,
+        dom: this.dom,
+        settings: this.settings,
+        cache: this.cache,
+        cacheNamespace: this.cacheNamespace || undefined,
+        robotsPolicy: this.robotsPolicy,
+        localIndex: this.localIndex,
+        orderAnchor: this,
+        ssrfOptions: this.getSsrfOptions(options?.allowPrivateNetworks),
+      },
+      options
+    );
+    this.recordTokenStats(res.estimatedRawTokens, res.estimatedCompressedTokens);
+    return res;
+  }
+
+  /**
+   * Pre-Flight Engine Readiness Validator (`check_engines`):
+   * Fires bounded-concurrency canary queries across selected zero-key engines and classifies
+   * each into `"healthy"`, `"empty"`, `"blocked"`, or `"error"`.
+   */
+  async checkEngines(options?: CheckEnginesOptions): Promise<EngineCheckReport> {
+    return executeCheckEngines(
+      {
+        registry: this.registry,
+        settings: this.settings,
+        transport: this.transport,
+        dom: this.dom,
+        ssrfOptions: this.getSsrfOptions(),
+      },
+      options
+    );
+  }
+
+  /**
+   * Indexes a document or note into `this.localIndex` for offline zero-network BM25 search.
+   */
+  indexDocument(doc: LocalIndexDocumentInput): IndexedLocalDocument {
+    return this.localIndex.indexDocument(doc);
+  }
+
+  /**
+   * Searches `this.localIndex` offline using field-weighted Okapi BM25 + query-focused sentence compression.
+   */
+  localSearch(query: string, options?: LocalIndexSearchOptions): LocalIndexSearchResponse {
+    return this.localIndex.search(query, options);
+  }
+
+  /**
+   * SearXNG + `firish/webfetch`-style Search -> Fetch -> Rank -> Compress pipeline.
+   */
+  async webSearch(query: string, options?: WebSearchOptions): Promise<WebSearchResponse> {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error("Search aborted");
+    }
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) {
+      throw new Error("Search query must not be empty.");
+    }
+
+    const t0 = Date.now();
+    assertValidLanguageOption(options?.language);
+    const enginesToRun = this.registry.resolveEngines(this.settings, options);
+    this.stats.totalSearches += 1;
+
+    const format: ExportFormat = options?.format ?? "markdown";
+    const maxResults = options?.maxResults ?? this.settings.maxResults;
+    const maxPerEngine = options?.maxPerEngine ?? Math.min(10, Math.max(1, maxResults));
+    const timeoutMs = options?.timeoutMs ?? this.settings.timeoutMs;
+    const deepReadCount =
+      options?.deepReadTopN !== undefined
+        ? options.deepReadTopN
+        : this.settings.ranker.fetchTopPages;
+    const totalTokenBudget =
+      options?.maxOutputTokens ?? this.settings.ranker.maxOutputTokens;
+    const fullResults = Boolean(options?.fullResults);
+    const effectiveTokenBudget =
+      options?.maxOutputTokens !== undefined || !fullResults
+        ? totalTokenBudget
+        : undefined;
+    const langScope = (options?.language ?? "default").trim().toLowerCase();
+    const safeScope =
+      options?.safeSearch === undefined ? "default" : options.safeSearch ? "1" : "0";
+    const ssrfOpts = this.getSsrfOptions(options?.allowPrivateNetworks);
+    const effectiveAllowPrivate = ssrfOpts.blockPrivateNetworks === false;
+    const includeLocalIndex = Boolean(options?.includeLocalIndex);
+
+    const normalizedQuery = normalizeQueryKey(trimmedQuery);
+    const querySigTokens = extractQuerySignatureTokens(trimmedQuery);
+    const { volatility, ttlSeconds } = classifyQueryVolatility(
+      trimmedQuery,
+      this.settings,
+      options?.freshness ?? "auto"
+    );
+
+    const robotsScope = this.settings.reader.respectRobotsTxt
+      ? `rob=${(this.settings.reader.robotsUserAgent ?? "fanoutjs").toLowerCase()}`
+      : "rob=0";
+    const readerScope =
+      deepReadCount > 0
+        ? `rct=${this.settings.reader.charThreshold}:rl=${
+            this.settings.reader.includeLinks ? 1 : 0
+          }:ri=${this.settings.reader.includeImages ? 1 : 0}:rb=${
+            this.settings.reader.maxBytes
+          }:${robotsScope}`
+        : "rnone";
+    const allowedHostsScope =
+      this.allowedHosts && this.allowedHosts.length > 0
+        ? [...this.allowedHosts].map((h) => h.toLowerCase()).sort().join(",")
+        : "";
+    const securityScope = `priv=${effectiveAllowPrivate ? 1 : 0}:ah=${allowedHostsScope}`;
+    const localScope = includeLocalIndex
+      ? `loc=${this.localIndex.cacheIdentity}`
+      : "loc=0";
+
+    const sortedEngines = [...enginesToRun].sort();
+    const engineDefsScope = sortedEngines
+      .map((id) => this.registry.getEngineCacheSignature(id))
+      .join(",");
+    const fusionRankScope = `rrfk=${this.settings.rrfK}:cb=${this.settings.consensusBonus}:k1=${this.settings.ranker.bm25K1}:b=${this.settings.ranker.bm25B}:cw=${this.settings.ranker.contextWindowSentences}:ed=${engineDefsScope}`;
+
+    const nsToken = encodeCacheNamespaceToken(this.cacheNamespace);
+    const optionsScopeKey = [
+      ...(nsToken ? [nsToken] : []),
+      sortedEngines.join(","),
+      `lang=${langScope}`,
+      `safe=${safeScope}`,
+      `max=${maxResults}`,
+      `per=${maxPerEngine}`,
+      `deep=${deepReadCount}`,
+      readerScope,
+      securityScope,
+      localScope,
+      fusionRankScope,
+      `tok=${effectiveTokenBudget ?? "unbounded"}`,
+      `full=${fullResults ? 1 : 0}`,
+    ].join("|");
+
+    const scopePrefix = `search:${optionsScopeKey}:`;
+    const exactCacheKey = `${scopePrefix}${normalizedQuery}`;
+    const maxAgeMs = ttlSeconds * 1000;
+    const nsPrefix = encodePageNamespacePrefix(this.cacheNamespace);
+    const pageExtractSettingsKey = `${nsPrefix}ct=${this.settings.reader.charThreshold}:links=${
+      this.settings.reader.includeLinks ? 1 : 0
+    }:imgs=${this.settings.reader.includeImages ? 1 : 0}`;
+
+    type StoredSearchPayload = Omit<WebSearchResponse, "format" | "formattedOutput"> & {
+      _deepReadDeps?: SearchDeepReadDependency[];
+    };
+
+    const assertSearchNotAborted = (): void => {
+      if (options?.signal?.aborted) {
+        throw options.signal.reason instanceof Error
+          ? options.signal.reason
+          : new Error("Search aborted");
+      }
+    };
+
+    const stripStoredSearchMeta = (
+      raw: StoredSearchPayload
+    ): Omit<WebSearchResponse, "format" | "formattedOutput"> => {
+      const copy = { ...raw };
+      delete copy._deepReadDeps;
+      return copy;
+    };
+
+    const readerMaxAgeMs = this.settings.cache.ttlCurrentSeconds * 1000;
+
+    const areSearchDeepReadDepsValid = async (
+      raw: StoredSearchPayload,
+      now: number
+    ): Promise<boolean> => {
+      const deps = raw._deepReadDeps;
+      if (!Array.isArray(deps) || deps.length === 0) {
+        return true;
+      }
+      if (!this.settings.cache.enabled || readerMaxAgeMs <= 0) {
+        return deps.every((d) => !d.wasPageCached && !d.superseded);
+      }
+      for (const dep of deps) {
+        // When page caching is active (`readerMaxAgeMs > 0`), any superseded or unpersisted
+        // deep-read dependency (`wasPageCached === false`) is invalid and must never satisfy cache reads.
+        if (dep.superseded || !dep.wasPageCached) {
+          return false;
+        }
+        const pageHit = await this.cache.get<StoredCachedFetchedDocument>(
+          dep.pageCacheKey
+        );
+        assertSearchNotAborted();
+        if (
+          !pageHit ||
+          pageHit.expiresAt <= now ||
+          now - pageHit.createdAt > readerMaxAgeMs
+        ) {
+          return false;
+        }
+        // Reject cached search summaries whenever the stored page version changed (writeSeq, timestamps, or raw digest)
+        if ((pageHit.writeSeq ?? 0) !== dep.pageWriteSeq) {
+          return false;
+        }
+        if (
+          dep.pageCreatedAt !== undefined &&
+          pageHit.createdAt !== dep.pageCreatedAt
+        ) {
+          return false;
+        }
+        if (
+          dep.pageFetchedAt !== undefined &&
+          pageHit.value?.fetchedAt !== dep.pageFetchedAt
+        ) {
+          return false;
+        }
+        const currentDigest = pageHit.value?._cacheOrigin?.rawDigest;
+        if (
+          dep.rawDigest !== undefined &&
+          currentDigest !== undefined &&
+          currentDigest !== dep.rawDigest
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    let allocatedOrderTicket: RequestOrderTicket | undefined;
+    let searchSettled = false;
+
+    try {
+      // Stage 1: Coordinate cache lookup + persistent write-ticket allocation in arrival order per store.
+      // Cache hits return immediately without allocating a persistent write version (zero storage writes on reads).
+      // Allocate inside the same `try / finally` that releases `allocatedOrderTicket` so cancellation during or right
+      // after ticket allocation never leaves an orphaned `activeInFlight` ticket (G14).
+      const prep = this.settings.cache.enabled
+        ? await runInStoreArrivalOrder(this.cache, async () => {
+            assertSearchNotAborted();
+            let cachedMatch: {
+              payload: Omit<WebSearchResponse, "format" | "formattedOutput">;
+              matchType: "exact" | "semantic";
+              hitAt: number;
+            } | null = null;
+
+            if (maxAgeMs > 0 && !options?.forceFresh) {
+              try {
+                const now = Date.now();
+                const exactHit = await this.cache.get<StoredSearchPayload>(exactCacheKey);
+                assertSearchNotAborted();
+                if (
+                  exactHit &&
+                  exactHit.expiresAt > now &&
+                  now - exactHit.createdAt <= maxAgeMs &&
+                  (await areSearchDeepReadDepsValid(exactHit.value, now))
+                ) {
+                  cachedMatch = {
+                    payload: stripStoredSearchMeta(cloneCachePayload(exactHit.value)),
+                    matchType: "exact",
+                    hitAt: now,
+                  };
+                } else if (options?.allowParaphraseCache !== false) {
+                  const candidateKeys = await this.cache.listKeys(scopePrefix);
+                  assertSearchNotAborted();
+                  let bestEntry: {
+                    value: StoredSearchPayload;
+                    sim: number;
+                    createdAt: number;
+                  } | null = null;
+                  for (const key of candidateKeys) {
+                    const entry = await this.cache.get<StoredSearchPayload>(key);
+                    assertSearchNotAborted();
+                    if (
+                      !entry ||
+                      entry.tokens.length === 0 ||
+                      entry.expiresAt <= now ||
+                      now - entry.createdAt > maxAgeMs
+                    ) {
+                      continue;
+                    }
+                    const sim = computeParaphraseSimilarity(querySigTokens, entry.tokens);
+                    if (sim >= this.semanticCacheThreshold) {
+                      if (!(await areSearchDeepReadDepsValid(entry.value, now))) {
+                        continue;
+                      }
+                      if (
+                        !bestEntry ||
+                        sim > bestEntry.sim ||
+                        (sim === bestEntry.sim && entry.createdAt > bestEntry.createdAt)
+                      ) {
+                        bestEntry = {
+                          value: entry.value,
+                          sim,
+                          createdAt: entry.createdAt,
+                        };
+                      }
+                    }
+                  }
+                  if (bestEntry) {
+                    cachedMatch = {
+                      payload: stripStoredSearchMeta(cloneCachePayload(bestEntry.value)),
+                      matchType: "semantic",
+                      hitAt: now,
+                    };
+                  }
+                }
+              } catch {
+                // Keep caller cancellation strictly outside optional-storage error handlers (F10)
+                assertSearchNotAborted();
+              }
+            }
+
+            assertSearchNotAborted();
+
+            if (cachedMatch) {
+              return { cachedMatch, orderTicket: undefined as RequestOrderTicket | undefined };
+            }
+
+            const ticketPromise = beginCacheWriteOrderTicket(
+              this.cache,
+              Math.max(60_000, timeoutMs * 4)
+            );
+            void ticketPromise.then(
+              (lateTicket) => {
+                if (searchSettled) {
+                  void lateTicket.finish();
+                }
+              },
+              () => undefined
+            );
+            const ticket = await ticketPromise;
+            if (searchSettled) {
+              await ticket.finish();
+            } else {
+              allocatedOrderTicket = ticket;
+            }
+            assertSearchNotAborted();
+            return { cachedMatch: null, orderTicket: ticket };
+          })
+        : { cachedMatch: null, orderTicket: undefined as RequestOrderTicket | undefined };
+
+      assertSearchNotAborted();
+
+      // Format retrieved cache hit outside recovery handler so formatter RangeErrors propagate without redundant network calls
+      if (prep.cachedMatch) {
+        assertSearchNotAborted();
+        this.stats.cacheHits += 1;
+        return this.finalizeSearchResponse(
+          {
+            ...prep.cachedMatch.payload,
+            query: trimmedQuery,
+            normalizedQuery,
+            volatility,
+            ttlSeconds,
+            fromCache: true,
+            cacheMatchType: prep.cachedMatch.matchType,
+            elapsedMs: prep.cachedMatch.hitAt - t0,
+          },
+          format,
+          false
+        );
+      }
+
+      const orderTicket = prep.orderTicket;
+      const requestSeq = orderTicket ? orderTicket.seq : 0;
+      // Stage 2: Concurrent Multi-Engine Fan-Out + RRF Fusion
+      const {
+        hits: rawHits,
+        outcomes,
+        warnings,
+      } = await this.registry.fanOut(trimmedQuery, enginesToRun, {
+        transport: this.transport,
+        dom: this.dom,
+        maxPerEngine,
+        timeoutMs,
+        language: options?.language,
+        safeSearch: options?.safeSearch,
+        allowPrivateNetworks: effectiveAllowPrivate,
+        allowedHosts: this.allowedHosts,
+        signal: options?.signal,
+      });
+      if (options?.signal?.aborted) {
+        throw options.signal.reason instanceof Error
+          ? options.signal.reason
+          : new Error("Search aborted");
+      }
+
+      const engineWeights: Partial<Record<EngineId, number>> = {};
+      for (const id of enginesToRun) {
+        const def = this.registry.getDefinition(id);
+        if (def) engineWeights[id] = def.weight;
+      }
+
+      const fused = fuseResultsWithRrf(rawHits, {
+        k: this.settings.rrfK,
+        consensusBonus: this.settings.consensusBonus,
+        engineWeights,
+        maxResults: Math.max(1, maxResults) * 2,
+      });
+
+      const pendingLocalExcerpts = new WeakMap<FusedSearchHit, string>();
+
+      for (const hit of fused) {
+        hit.excerptSource = "web_snippet";
+      }
+
+      if (includeLocalIndex && this.localIndex.size > 0) {
+        const localRes = this.localIndex.search(trimmedQuery, {
+          maxResults: Math.max(1, maxResults),
+          fullResults,
+        });
+        for (let idx = 0; idx < localRes.results.length; idx++) {
+          const lh = localRes.results[idx];
+          const localRrf = 1.15 / (this.settings.rrfK + idx + 1);
+          const existing = fused.find((h) => h.canonicalUrl === lh.canonicalUrl);
+          if (existing) {
+            if (!existing.engines.includes("local_index")) {
+              existing.engines.push("local_index");
+            }
+            existing.engineRanks.local_index = idx + 1;
+            existing.rrfScore = Number(
+              (existing.rrfScore + localRrf + this.settings.consensusBonus).toFixed(6)
+            );
+            // Defer offline excerpt attachment on hybrid web+local hits until live deep-read
+            // outcome is known so withdrawn (404/410/451) pages never emit stale offline text (G09).
+            if (lh.compressedExcerpt) {
+              pendingLocalExcerpts.set(existing, lh.compressedExcerpt);
+            }
+          } else {
+            const storedDoc = this.localIndex.getDocument(lh.id);
+            fused.push({
+              url: lh.url,
+              canonicalUrl: lh.canonicalUrl,
+              title: lh.title,
+              snippet: lh.excerpt,
+              rrfScore: Number(localRrf.toFixed(6)),
+              bm25Score: lh.score,
+              combinedScore: 0,
+              engines: ["local_index"],
+              engineRanks: { local_index: idx + 1 },
+              categories: ["general"],
+              compressedExcerpt: lh.compressedExcerpt,
+              fetchedMarkdown: storedDoc?.markdown,
+              excerptSource: "local_index",
+            });
+          }
+        }
+      }
+
+      // Stage 3: Hybrid Snippet BM25 Boost + Optional Deep Full-Page Read & Sentence Compression
+      const snippetTexts = fused.map((r) => `${r.title}. ${r.snippet}`);
+      const bm25Scores = scoreTextsWithBm25(snippetTexts, trimmedQuery, {
+        k1: this.settings.ranker.bm25K1,
+        b: this.settings.ranker.bm25B,
+      });
+      const maxBm25 = Math.max(1, ...bm25Scores);
+
+      for (let i = 0; i < fused.length; i++) {
+        const normBm25 = bm25Scores[i] / maxBm25;
+        fused[i].bm25Score = Number(bm25Scores[i].toFixed(4));
+        fused[i].combinedScore = Number((fused[i].rrfScore + normBm25 * 0.025).toFixed(6));
+      }
+      fused.sort((a, b) => b.combinedScore - a.combinedScore);
+      const topResults = maxResults > 0 ? fused.slice(0, maxResults) : [];
+
+      let deepReadRawTokens = 0;
+      let deepReadFailed = false;
+      let deepReadTruncated = false;
+      let deepReadSuperseded = false;
+      const deepReadDeps: SearchDeepReadDependency[] = [];
+
+      const deepReadTargetSet = new Set<FusedSearchHit>();
+
+      if (deepReadCount > 0 && topResults.length > 0) {
+        const targets = topResults
+          .filter((hit) => !hit.fetchedMarkdown && Boolean(normalizeHttpUrl(hit.url)))
+          .slice(0, Math.min(deepReadCount, topResults.length));
+        for (const t of targets) {
+          deepReadTargetSet.add(t);
+        }
+        const perPageBudget = Math.max(
+          60,
+          Math.floor(totalTokenBudget / Math.max(1, targets.length))
+        );
+
+        const fetchSettled = await Promise.allSettled(
+          targets.map(async (hit) => {
+            assertSearchNotAborted();
+            const normalizedHitUrl = normalizeHttpUrl(hit.url)!;
+            try {
+              const doc = await executeWebFetch(
+                hit.url,
+                {
+                  transport: this.transport,
+                  dom: this.dom,
+                  settings: this.settings,
+                  cache: this.cache,
+                  cacheNamespace: this.cacheNamespace || undefined,
+                  robotsPolicy: this.robotsPolicy,
+                  localIndex: this.localIndex,
+                  autoIndex: this.autoIndexFetchedPages,
+                  orderAnchor: this,
+                  ssrfOptions: ssrfOpts,
+                },
+                {
+                  timeoutMs: Math.min(timeoutMs, this.settings.reader.timeoutMs),
+                  forceFresh: options?.forceFresh,
+                  allowPrivateNetworks: effectiveAllowPrivate,
+                  signal: options?.signal,
+                }
+              );
+              assertSearchNotAborted();
+              this.stats.totalFetches += 1;
+              hit.fetchedMarkdown = doc.markdown;
+              hit.truncated = doc.truncated;
+              hit.excerptSource = "live_page";
+              hit.liveFetchStatus = "ok";
+              delete hit.liveFetchError;
+              if (doc.truncated) {
+                deepReadTruncated = true;
+              }
+              deepReadRawTokens += doc.estimatedTokens;
+              const depMeta = getFetchedPageDependencyMeta(doc);
+              const wasPageCached =
+                depMeta?.wasPageCached ??
+                (!doc.truncated && this.settings.cache.enabled && readerMaxAgeMs > 0);
+              const wasSuperseded = Boolean(depMeta?.superseded);
+              if (
+                wasSuperseded ||
+                (this.settings.cache.enabled &&
+                  readerMaxAgeMs > 0 &&
+                  !doc.truncated &&
+                  !wasPageCached)
+              ) {
+                deepReadSuperseded = true;
+              }
+              deepReadDeps.push({
+                requestedCanon: canonicalizeUrl(normalizedHitUrl),
+                finalCanon: canonicalizeUrl(doc.finalUrl || normalizedHitUrl),
+                normalizedRequestUrl: normalizedHitUrl,
+                pageCacheKey:
+                  depMeta?.pageCacheKey ??
+                  `page:${pageExtractSettingsKey}:${normalizedHitUrl}`,
+                pageWriteSeq: depMeta?.writeSeq ?? 0,
+                pageCreatedAt: depMeta?.createdAt,
+                pageFetchedAt: depMeta?.fetchedAt ?? doc.fetchedAt,
+                rawDigest: depMeta?.rawDigest,
+                wasPageCached,
+                superseded: wasSuperseded,
+              });
+
+              if (fullResults) {
+                hit.compressedExcerpt = doc.markdown;
+              } else {
+                hit.compressedExcerpt = compressDocumentForQuery(
+                  doc.markdown,
+                  trimmedQuery,
+                  perPageBudget,
+                  {
+                    k1: this.settings.ranker.bm25K1,
+                    b: this.settings.ranker.bm25B,
+                    contextWindowSentences: this.settings.ranker.contextWindowSentences,
+                  }
+                );
+              }
+            } catch (fetchErr) {
+              assertSearchNotAborted();
+              const errMsg =
+                fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+              const isPolicyOrMediaRemoval =
+                fetchErr instanceof UnsupportedMediaTypeError ||
+                fetchErr instanceof SsrfBlockedError ||
+                (fetchErr instanceof RobotsBlockedError && !fetchErr.temporaryOutage);
+              const isHttpRemoval = /^HTTP (?:404|410|451)\b/i.test(errMsg);
+
+              if (isHttpRemoval || isPolicyOrMediaRemoval) {
+                // Authoritative removal (`G09`): keep offline index intact, exclude withdrawn offline text
+                // from the live result, record provenance, and surface an explicit retrieval warning.
+                delete hit.compressedExcerpt;
+                delete hit.fetchedMarkdown;
+                hit.excerptSource = "web_snippet";
+                hit.liveFetchStatus = "removed";
+                hit.liveFetchError = errMsg;
+                warnings.push(
+                  pendingLocalExcerpts.has(hit)
+                    ? `Live deep read failed for ${hit.url}: ${errMsg} (saved offline local_index copy excluded).`
+                    : `Live deep read failed for ${hit.url}: ${errMsg}`
+                );
+                if (!isPolicyOrMediaRemoval) {
+                  deepReadFailed = true;
+                }
+              } else {
+                // Temporary outage (`503`, timeout, transient robots outage — `G09`):
+                // label any offline fallback explicitly and emit a retrieval warning.
+                hit.liveFetchStatus = "unavailable";
+                hit.liveFetchError = errMsg;
+                deepReadFailed = true;
+                const savedOffline = pendingLocalExcerpts.get(hit);
+                if (savedOffline) {
+                  hit.excerptSource = "local_index_fallback";
+                  hit.compressedExcerpt = `[Offline saved copy — live fetch unavailable (${errMsg})] ${savedOffline}`;
+                  warnings.push(
+                    `Live deep read temporarily unavailable for ${hit.url}: ${errMsg}; using labeled offline local_index copy.`
+                  );
+                } else {
+                  hit.excerptSource = "web_snippet";
+                  if (fetchErr instanceof RobotsBlockedError) {
+                    warnings.push(errMsg);
+                  } else {
+                    warnings.push(
+                      `Live deep read temporarily unavailable for ${hit.url}: ${errMsg}`
+                    );
+                  }
+                }
+              }
+            }
+          })
+        );
+        // Never allow a mid-flight caller abort during deep reading to settle as a successful/cached search (R08 & F06)
+        assertSearchNotAborted();
+        for (const s of fetchSettled) {
+          if (s.status === "rejected") {
+            throw s.reason;
+          }
+        }
+      }
+
+      // Attach deferred local_index excerpts ONLY to merged hits that were NOT targeted for live deep reading (e.g. `deepReadTopN: 0`)
+      for (const hit of topResults) {
+        if (!deepReadTargetSet.has(hit) && !hit.compressedExcerpt) {
+          const savedOffline = pendingLocalExcerpts.get(hit);
+          if (savedOffline && !hit.snippet) {
+            hit.compressedExcerpt = savedOffline;
+            hit.excerptSource = "local_index";
+          }
+        }
+      }
+
+      const synthesizedContextMarkdown = buildBudgetedSearchContext(topResults, {
+        maxOutputTokens: effectiveTokenBudget,
+        fullResults,
+      });
+
+      const draftBase: Omit<WebSearchResponse, "format" | "formattedOutput"> = {
+        query: trimmedQuery,
+        normalizedQuery,
+        volatility,
+        ttlSeconds,
+        fromCache: false,
+        maxOutputTokens: effectiveTokenBudget,
+        enginesUsed: enginesToRun,
+        engineOutcomes: outcomes,
+        warnings: warnings.length > 0 ? warnings : undefined,
+        results: topResults,
+        synthesizedContextMarkdown,
+        estimatedRawTokens: deepReadRawTokens,
+        estimatedCompressedTokens: 0,
+        tokenSavingsPct: 0,
+        elapsedMs: Date.now() - t0,
+        generatedAt: Date.now(),
+      };
+
+      const unbudgetedMarkdownTokens = estimateTokens(
+        exportSearchResponse({ ...draftBase, maxOutputTokens: undefined }, "markdown")
+      );
+      draftBase.estimatedRawTokens = Math.max(deepReadRawTokens, unbudgetedMarkdownTokens);
+
+      // Require complete eligible outcomes and no degraded/failed provider before caching or deleting prior results (F06)
+      const allEnginesReported = outcomes.length === enginesToRun.length;
+      const hasCompletePositiveOutcome = outcomes.some((o) => o.ok && !o.partialFailure);
+      const hadTransientEngineFailure =
+        !allEnginesReported ||
+        outcomes.some(
+          (o) =>
+            (!o.ok && o.skippedReason !== "safe_search_unsupported") ||
+            Boolean(o.partialFailure)
+        );
+      if (
+        this.settings.cache.enabled &&
+        orderTicket &&
+        !hadTransientEngineFailure &&
+        !deepReadFailed &&
+        !deepReadTruncated &&
+        !deepReadSuperseded
+      ) {
+        const supersedeQuery = {
+          kind: "search" as const,
+          seq: requestSeq,
+          scopePrefix,
+          exactKey: exactCacheKey,
+          tokens: querySigTokens,
+        };
+
+        const areAllDepsStillCurrentForWrite = async (
+          candidate: StoredSearchPayload,
+          now: number
+        ): Promise<boolean> => {
+          for (const dep of deepReadDeps) {
+            if (
+              dep.superseded ||
+              isPageCacheEntrySupersededInMemory(
+                orderTicket.domain,
+                nsPrefix,
+                dep.normalizedRequestUrl ?? dep.requestedCanon,
+                dep.finalCanon,
+                dep.pageCacheKey,
+                dep.pageWriteSeq > 0 ? dep.pageWriteSeq : requestSeq
+              )
+            ) {
+              return false;
+            }
+          }
+          return areSearchDeepReadDepsValid(candidate, now);
+        };
+
+        await orderTicket.domain.runExclusive(async () => {
+          if (
+            orderTicket.isExpired() ||
+            isSearchCacheMutationSuperseded(
+              orderTicket.domain,
+              scopePrefix,
+              exactCacheKey,
+              querySigTokens,
+              requestSeq
+            ) ||
+            (await orderTicket.isPersistentlySuperseded(supersedeQuery))
+          ) {
+            return;
+          }
+
+          if (topResults.length > 0 && maxAgeMs > 0) {
+            try {
+              const now = Date.now();
+              const payloadToStore: StoredSearchPayload = {
+                ...cloneCachePayload(draftBase),
+                ...(deepReadDeps.length > 0
+                  ? { _deepReadDeps: cloneCachePayload(deepReadDeps) }
+                  : {}),
+              };
+              // Never cache a search whose embedded deep-read page was refreshed or removed while search completed
+              if (!(await areAllDepsStillCurrentForWrite(payloadToStore, now))) {
+                return;
+              }
+
+              orderTicket.domain.recordSearchMutation(scopePrefix, {
+                seq: requestSeq,
+                exactKey: exactCacheKey,
+                tokens: querySigTokens,
+                isEmpty: false,
+                threshold: this.semanticCacheThreshold,
+              });
+              await this.cache.set({
+                key: exactCacheKey,
+                normalizedQuery,
+                tokens: querySigTokens,
+                value: payloadToStore,
+                createdAt: now,
+                expiresAt: now + maxAgeMs,
+                hits: 0,
+                writeSeq: requestSeq,
+              });
+              // Dekker post-write fence: atomically remove our entry only if its writeSeq <= requestSeq
+              if (
+                (await orderTicket.isPersistentlySuperseded(supersedeQuery)) ||
+                !(await areAllDepsStillCurrentForWrite(payloadToStore, Date.now()))
+              ) {
+                await deleteCacheEntryIfAtMostSeq(this.cache, exactCacheKey, requestSeq);
+              }
+            } catch {
+              // Optional cache persistence failure must never discard a computed search response
+            }
+          } else if (topResults.length === 0 && hasCompletePositiveOutcome) {
+            // Successful empty refresh is authoritative across all workers sharing the persistent store:
+            // record the invalidation in shared storage BEFORE deleting entries with `writeSeq <= requestSeq`.
+            orderTicket.domain.recordSearchMutation(scopePrefix, {
+              seq: requestSeq,
+              exactKey: exactCacheKey,
+              tokens: querySigTokens,
+              isEmpty: true,
+              threshold: this.semanticCacheThreshold,
+            });
+            await orderTicket.recordPersistentInvalidation({
+              kind: "search",
+              seq: requestSeq,
+              scopePrefix,
+              exactKey: exactCacheKey,
+              tokens: querySigTokens,
+              threshold: this.semanticCacheThreshold,
+            });
+            try {
+              await deleteCacheEntryIfAtMostSeq(this.cache, exactCacheKey, requestSeq);
+              const candidateKeys = await this.cache.listKeys(scopePrefix);
+              for (const key of candidateKeys) {
+                if ((orderTicket.domain.latestKeySeq.get(key) ?? 0) > requestSeq) {
+                  continue;
+                }
+                const entry = await this.cache.get<
+                  Omit<WebSearchResponse, "format" | "formattedOutput">
+                >(key);
+                if (
+                  entry &&
+                  (entry.writeSeq ?? 0) <= requestSeq &&
+                  entry.tokens.length > 0 &&
+                  computeParaphraseSimilarity(querySigTokens, entry.tokens) >=
+                    this.semanticCacheThreshold
+                ) {
+                  await deleteCacheEntryIfAtMostSeq(this.cache, key, requestSeq);
+                }
+              }
+            } catch {
+              // Optional cache cleanup failure must never discard a computed search response
+            }
+          }
+        });
+      }
+
+      return this.finalizeSearchResponse(cloneCachePayload(draftBase), format, true);
+    } finally {
+      searchSettled = true;
+      await allocatedOrderTicket?.finish();
+    }
+  }
+
+  /**
+   * Formats the output in the requested `format` and measures token counts & savings
+   * directly against the `formattedOutput` string returned to the caller / LLM tool.
+   */
+  private finalizeSearchResponse(
+    base: Omit<WebSearchResponse, "format" | "formattedOutput">,
+    format: ExportFormat,
+    recordStats: boolean
+  ): WebSearchResponse {
+    const finalized = exportSearchResponseWithMetrics(base, format);
+
+    if (recordStats) {
+      this.recordTokenStats(
+        finalized.estimatedRawTokens,
+        finalized.estimatedCompressedTokens
+      );
+    }
+
+    return {
+      ...base,
+      estimatedRawTokens: finalized.estimatedRawTokens,
+      estimatedCompressedTokens: finalized.estimatedCompressedTokens,
+      tokenSavingsPct: finalized.tokenSavingsPct,
+      format,
+      formattedOutput: finalized.formattedOutput,
+    };
+  }
+
+  getStatus(): {
+    transport: string;
+    defaultPreset: string;
+    configuredEngines: EngineId[];
+    supportedFormats: ExportFormat[];
+    localIndexDocuments: number;
+    enginesHealth: EngineHealthSnapshot[];
+    savings: SavingsMetrics;
+  } {
+    return {
+      transport: this.transport.name,
+      defaultPreset: this.settings.defaultPreset,
+      configuredEngines: [...this.settings.engines],
+      supportedFormats: [...this.settings.formats],
+      localIndexDocuments: this.localIndex.size,
+      enginesHealth: this.registry.getHealthSnapshots(),
+      savings: this.getSavingsReport(),
+    };
+  }
+
+  getSavingsReport(): SavingsMetrics {
+    return { ...this.stats };
+  }
+
+  private recordTokenStats(rawTokens: number, compressedTokens: number): void {
+    this.stats.rawTokensProcessed += rawTokens;
+    this.stats.compressedTokensReturned += compressedTokens;
+    this.stats.tokensSaved = Math.max(
+      0,
+      this.stats.rawTokensProcessed - this.stats.compressedTokensReturned
+    );
+    this.stats.savingsPct =
+      this.stats.rawTokensProcessed > 0
+        ? Math.round((this.stats.tokensSaved / this.stats.rawTokensProcessed) * 100)
+        : 0;
+  }
+}

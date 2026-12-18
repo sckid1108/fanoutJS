@@ -1,0 +1,87 @@
+{
+  "name": "@argon/fanout-js",
+  "version": "1.1.4",
+  "description": "Zero-key pure-TypeScript SearXNG-style metasearch fan-out, RRF fusion, @mozilla/readability + turndown Markdown reader, bounded BFS crawler, local BM25 index, stdio MCP server, and unpacked Manifest V3 browser extension.",
+  "license": "MIT",
+  "author": "Tenuvah Designs (https://github.com/sckid1108)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sckid1108/fanoutJS.git"
+  },
+  "homepage": "https://github.com/sckid1108/fanoutJS#readme",
+  "bugs": {
+    "url": "https://github.com/sckid1108/fanoutJS/issues"
+  },
+  "funding": {
+    "type": "buymeacoffee",
+    "url": "https://www.buymeacoffee.com/tenuvahdesigns"
+  },
+  "keywords": [
+    "metasearch",
+    "searxng",
+    "webfetch",
+    "readability",
+    "turndown",
+    "markdown",
+    "bm25",
+    "rrf",
+    "crawler",
+    "mcp",
+    "model-context-protocol",
+    "llm-tools",
+    "zero-key",
+    "manifest-v3",
+    "typescript"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "fanout-mcp": "./dist/cli/fanout-mcp.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/cli/fanout-mcp.d.ts",
+      "import": "./dist/cli/fanout-mcp.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs/fanoutjs-docs.html",
+    "docs/fanoutjs-llm.md",
+    "extension",
+    "settings.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:lib": "tsc -p tsconfig.build.json",
+    "build:ext": "node scripts/build-extension.mjs",
+    "build": "npm run build:lib && npm run build:ext",
+    "build:release": "npm run typecheck && npm run build",
+    "check:config": "node dist/cli/fanout-mcp.js --check-config",
+    "check:engines": "node dist/cli/fanout-mcp.js --check-engines",
+    "mcp": "node dist/cli/fanout-mcp.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "linkedom": "^0.18.9",
+    "turndown": "^7.2.0",
+    "turndown-plugin-gfm": "^1.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/turndown": "^5.0.5",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

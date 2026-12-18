@@ -1,0 +1,56 @@
+# fanoutJS — Recommended Zero-Key Configuration for Automated LLM Agent Queries
+# Commercial scrapers (google, bing) can rate-limit rapid automated bursts from a single IP.
+# Default "agent" profile mixes resilient zero-key open JSON/XML APIs with independent web crawlers.
+
+search:
+  default_preset: agent
+  timeout_ms: 8000
+  max_results: 15
+  rrf_k: 60
+  consensus_bonus: 0.012
+  formats:
+    - markdown
+    - json
+    - html
+    - csv
+    - rss
+
+  # Recommended default engines for automated agent bursts (zero API keys required)
+  engines:
+    - wikipedia
+    - wikidata
+    - duckduckgo
+    - duckduckgo_extra
+    - marginalia
+    - mojeek
+    - brave
+    - hackernews
+    - stackoverflow
+    - reddit
+    - github
+    - mdn
+    - arxiv
+    - openalex
+
+reader:
+  timeout_ms: 10000
+  max_bytes: 2097152
+  char_threshold: 220
+  include_links: true
+  include_images: false
+  block_private_networks: true
+  respect_robots_txt: false
+  robots_user_agent: fanoutjs
+
+ranker:
+  fetch_top_pages: 4
+  max_output_tokens: 1600
+  bm25_k1: 1.5
+  bm25_b: 0.75
+  context_window_sentences: 1
+
+cache:
+  enabled: true
+  ttl_live_seconds: 900
+  ttl_current_seconds: 21600
+  ttl_evergreen_seconds: 604800
