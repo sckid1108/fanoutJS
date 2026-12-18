@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -101,7 +101,10 @@ function generateExtensionIconPng(size) {
 }
 
 for (const sz of [16, 48, 128]) {
-  writeFileSync(resolve(extIconsDir, `icon${sz}.png`), generateExtensionIconPng(sz));
+  const iconPath = resolve(extIconsDir, `icon${sz}.png`);
+  if (!existsSync(iconPath)) {
+    writeFileSync(iconPath, generateExtensionIconPng(sz));
+  }
 }
 
 await build({

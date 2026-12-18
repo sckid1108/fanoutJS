@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./docs/assets/fanoutjs-logo.png" alt="fanoutJS Logo" width="230" />
+</p>
+
 # `fanoutJS` (`@argon/fanout-js`)
 
 [![Version](https://img.shields.io/badge/version-1.1.4-0f5bd8.svg)](./CHANGELOG.md)
@@ -6,11 +10,12 @@
 [![MCP Server](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-3730a3.svg)](#4-model-context-protocol-stdio-mcp-server--fanout-mcp--cli-diagnostics)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tenuvahdesigns-FFDD00.svg?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/tenuvahdesigns)
 
-Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Rank Fusion (RRF)**, **full-page `@mozilla/readability` + `turndown` Markdown reader**, **hard-bounded BFS documentation crawler**, **offline local BM25 full-text index ("Mini-Tantivy")**, **`stdio` Model Context Protocol (MCP) server**, and **unpacked Manifest V3 browser extension** (`"host_permissions": ["<all_urls>"]`), inspired by [`firish/webfetch`](https://github.com/firish/webfetch) and **SearXNG**.
+Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Rank Fusion (RRF)**, **full-page `@mozilla/readability` + `turndown` Markdown reader**, **hard-bounded BFS documentation crawler**, **offline local BM25 full-text index ("Mini-Tantivy")**, **`stdio` Model Context Protocol (MCP) server**, and **unpacked Manifest V3 browser extension** (`"host_permissions": ["<all_urls>"]`), inspired by [`firish/webfetch`](https://github.com/firish/webfetch), **[SearXNG](https://github.com/searxng/searxng)**, and **[RustXNG](https://github.com/RustXNG/RustXNG)**.
 
 - **Repository**: [https://github.com/sckid1108/fanoutJS](https://github.com/sckid1108/fanoutJS)
 - **Interactive Architecture & SVG Reference**: [`docs/fanoutjs-docs.html`](./docs/fanoutjs-docs.html)
 - **LLM Coding Agent Integration Spec**: [`docs/fanoutjs-llm.md`](./docs/fanoutjs-llm.md)
+- **SearXNG & RustXNG Comparison**: [`COMPARISON.md`](./COMPARISON.md)
 - **Release History**: [`CHANGELOG.md`](./CHANGELOG.md)
 - **Sponsor**: [Buy Me a Coffee — `@tenuvahdesigns`](https://www.buymeacoffee.com/tenuvahdesigns)
 
@@ -524,8 +529,9 @@ const res = await fanout.webSearch("WebGPU compute shaders", {
 
 ## Documentation & Engine Reference
 
-- **Interactive Single-Page Architecture Reference**: Open [`docs/fanoutjs-docs.html`](./docs/fanoutjs-docs.html) in any browser for interactive dark/light inline SVG system diagrams, live searchable 41-engine catalog filters, subsystem/algorithmic analysis, and SearXNG comparison tables.
+- **Interactive Single-Page Architecture Reference**: Open [`docs/fanoutjs-docs.html`](./docs/fanoutjs-docs.html) in any browser for interactive dark/light inline SVG system diagrams, live searchable 41-engine catalog filters, subsystem/algorithmic analysis, and SearXNG/RustXNG comparison tables.
 - **Autonomous LLM Coding Agent Specification**: Feed [`docs/fanoutjs-llm.md`](./docs/fanoutjs-llm.md) directly to AI coding agents (Claude, Gemini, Cursor, Antigravity, Codex) for anti-hallucination rules, exact TypeScript/tool schemas, and error-recovery contracts.
+- **SearXNG vs. RustXNG vs. `fanoutJS` Architecture Comparison**: See [`COMPARISON.md`](./COMPARISON.md) for a deep technical matrix across deployment footprints, licensing (`MIT` vs `AGPL-3.0-or-later`), scraping/crawling pipelines, local Tantivy/BM25 indexing, SSRF models, and MCP transports.
 - **Presets (`options.preset`)**:
   - `"agent"` *(default — 14 engines)*: `wikipedia`, `wikidata`, `duckduckgo`, `duckduckgo_extra`, `marginalia`, `mojeek`, `brave`, `hackernews`, `stackoverflow`, `reddit`, `github`, `mdn`, `arxiv`, `openalex`.
   - `"open_apis"` *(22 official JSON/XML/OpenSearch zero-key APIs — zero HTML scraping)*.

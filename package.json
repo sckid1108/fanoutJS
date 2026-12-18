@@ -52,11 +52,13 @@
   },
   "files": [
     "dist",
+    "docs/assets",
     "docs/fanoutjs-docs.html",
     "docs/fanoutjs-llm.md",
     "extension",
     "settings.yml",
     "README.md",
+    "COMPARISON.md",
     "CHANGELOG.md",
     "LICENSE"
   ],

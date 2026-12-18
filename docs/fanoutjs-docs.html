@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>fanoutJS (@argon/fanout-js v1.1.4) — Architecture, Code Analysis &amp; Technical Reference</title>
+  <link rel="icon" type="image/png" href="./assets/fanoutjs-icon.png" />
   <style>
     :root {
       --bg-page: #f8f9fb;
@@ -854,13 +855,8 @@
           <path d="M4 7h16M4 12h16M4 17h16"></path>
         </svg>
       </button>
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="6" cy="12" r="2.5"></circle>
-          <circle cx="18" cy="6" r="2.5"></circle>
-          <circle cx="18" cy="18" r="2.5"></circle>
-          <path d="M8.3 11L15.7 7.2M8.3 13L15.7 16.8"></path>
-        </svg>
+      <span class="brand-mark" aria-hidden="true" style="padding:0;overflow:hidden;background:#0b1120">
+        <img src="./assets/fanoutjs-icon.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;object-fit:cover" />
       </span>
       <span class="brand-title">fanoutJS Technical Reference</span>
       <span class="version-pill">@argon/fanout-js v1.1.4</span>
@@ -926,23 +922,34 @@
       <div class="nav-group-label">Engineering Deep Dive</div>
       <ul class="toc-list">
         <li><a class="toc-link" href="#code-analysis">Codebase &amp; Algorithmic Analysis</a></li>
-        <li><a class="toc-link" href="#searxng-comparison">Comparison to SearXNG</a></li>
+        <li><a class="toc-link" href="#searxng-comparison">SearXNG &amp; RustXNG Comparison</a></li>
         <li><a class="toc-link" href="#runtime-usage">Runtime Integration Patterns</a></li>
       </ul>
     </aside>
 
     <main class="content">
       <section id="introduction" data-searchable>
-        <h1>fanoutJS Library Documentation</h1>
+        <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;margin-bottom:0.85rem">
+          <img
+            src="./assets/fanoutjs-logo.png"
+            alt="fanoutJS Logo"
+            width="148"
+            height="148"
+            style="border-radius:16px;border:1px solid var(--border-subtle);box-shadow:var(--shadow-elevated);background:#0b1120;flex-shrink:0"
+          />
+          <div style="flex:1;min-width:260px">
+            <h1 style="margin-top:0">fanoutJS Library Documentation</h1>
+            <p style="margin-bottom:0">
+              <code>fanoutJS</code> (<code>@argon/fanout-js</code> v1.1.4) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
+            </p>
+          </div>
+        </div>
         <p>
-          <code>fanoutJS</code> (<code>@argon/fanout-js</code> v1.1.4) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
-        </p>
-        <p>
-          Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis server stack that returns raw title-and-snippet links, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 41 search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
+          Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 41 search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
         </p>
 
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 1.1.1</span>
+          <span class="meta-item"><strong>Version:</strong> 1.1.4</span>
           <span class="meta-item"><strong>Search Providers:</strong> 41 (100% zero-key)</span>
           <span class="meta-item"><strong>Core Source:</strong> 30 TS modules</span>
           <span class="meta-item"><strong>MV3 Extension:</strong> 6 files</span>
@@ -1511,9 +1518,9 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
       </section>
 
       <section id="searxng-comparison" data-searchable>
-        <h2>Comparison to SearXNG</h2>
+        <h2>Comparison to SearXNG &amp; RustXNG</h2>
         <p>
-          <code>fanoutJS</code> shares SearXNG's core philosophy—<em>fan out across diverse independent and public search providers without vendor lock-in, fuse results transparently, and configure behavior via a clean <code>settings.yml</code></em>—while re-architecting the stack specifically for local AI agents and single-user TypeScript applications.
+          <code>fanoutJS</code> shares the core philosophy of <a href="https://github.com/searxng/searxng" target="_blank" rel="noopener noreferrer">SearXNG</a> and <a href="https://github.com/RustXNG/RustXNG" target="_blank" rel="noopener noreferrer">RustXNG</a>—<em>fan out across diverse independent and public search providers without vendor lock-in, fuse results transparently, and keep agent/user retrieval self-controlled</em>—while bringing the entire agent-grounding stack directly in-process into TypeScript and browser runtimes under the MIT License. For the complete 17-dimension matrix and Mermaid diagrams, see <a href="../COMPARISON.md"><code>COMPARISON.md</code></a>.
         </p>
 
         <div class="table-wrap">
@@ -1523,48 +1530,57 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
                 <th>Dimension</th>
                 <th>fanoutJS (<code>@argon/fanout-js</code> v1.1.4)</th>
                 <th>SearXNG</th>
+                <th>RustXNG</th>
               </tr>
             </thead>
             <tbody>
               <tr data-searchable>
-                <td><strong>Runtime &amp; Deployment</strong></td>
-                <td>Embeddable pure-TypeScript ESM library (Node, Bun, Deno, WebView2, TinyJS, Browser SPA), unpacked MV3 extension, or single-command <code>stdio</code> MCP binary. Zero Docker or daemon setup.</td>
-                <td>Python 3 (Flask/ASGI) multi-process web server typically deployed via Docker Compose with Valkey/Redis and uWSGI.</td>
+                <td><strong>Runtime, Deployment &amp; License</strong></td>
+                <td>Embeddable pure-TypeScript ESM library (Node, Bun, Deno, WebView2, TinyJS, Browser SPA), unpacked MV3 extension, or single-command <code>stdio</code> MCP binary. Zero Docker or daemon setup. <strong>MIT License</strong>.</td>
+                <td>Python 3 (Flask/ASGI) multi-process web server typically deployed via Docker Compose with Valkey/Redis and reverse proxy. <strong>AGPL-3.0-or-later</strong>.</td>
+                <td>Self-hosted single compiled Rust binary (<code>Tokio</code> async runtime) or Docker HTTP service built for high-throughput server RAG. <strong>AGPL-3.0-or-later</strong>.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>Primary Output for LLMs</strong></td>
                 <td>Full-page extracted GFM Markdown compressed to an exact <code>maxOutputTokens</code> budget via Readability + Turndown + Unicode/CJK Okapi BM25, plus <code>json</code>, <code>html</code>, <code>csv</code>, <code>rss</code>.</td>
                 <td>Search result links + short upstream snippets (HTML web UI, JSON, CSV, RSS). Requires a separate reader pipeline to fetch and clean target pages.</td>
+                <td>Clean HTML-to-Markdown scraping (<code>/scrape</code>), structured JSON-LD and table extraction (<code>/extract</code>), and agent search results.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>Engine Footprint &amp; Key Policy</strong></td>
                 <td>41 curated engines, <strong>100% zero-API-key</strong>, defaulting to a 14-engine burst-safe <code>agent</code> preset mixing official JSON/XML APIs with independent crawlers (Marginalia, Mojeek, DDG, Brave).</td>
                 <td>240+ engines across general web, specialized regional sites, and optional API-key engines, designed primarily as a multi-user human privacy search portal.</td>
+                <td>Dozens of SearXNG-inspired upstream engines across web, news, academic, and developer sources with clean agent profiles.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>Ranking &amp; Deduplication</strong></td>
                 <td>Weighted Reciprocal Rank Fusion (RRF) + multi-engine consensus bonus + local Okapi BM25 snippet/passage reranking + redirect unwrapping + SPA hash-route-aware canonicalization.</td>
                 <td>Position/weight-based result scoring with URL normalization and multi-engine merging tailored for interactive web pagination.</td>
+                <td>Concurrent Rust deduplication, ranking, and native Tantivy-backed search profile scoring.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>Site Crawling &amp; Offline Index</strong></td>
                 <td>Built-in <code>webMap(url)</code> (DOM + sitemap XML), hard-bounded BFS <code>webCrawl(url)</code>, and durable pure-TS <code>LocalDocumentIndex</code> ("Mini-Tantivy") for zero-network BM25 recall.</td>
                 <td>Not included (search aggregator only; requires pairing with Firecrawl, Crawl4AI, or a separate vector/BM25 database).</td>
+                <td>Built-in <code>/map</code> and bounded BFS <code>/crawl</code> (honoring <code>robots.txt</code>) plus native compiled Rust <strong>Tantivy</strong> full-text search profiles.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>Agent Protocol Integration</strong></td>
                 <td>First-class <code>FANOUT_LLM_TOOLS</code> OpenAI/WebLLM schemas, strict <code>dispatchFanoutToolCall</code>, and bounded, cancellable <code>fanout-mcp</code> <code>stdio</code> server out of the box.</td>
                 <td>HTTP REST API (<code>/search?format=json</code>, often disabled by default in public instances until edited in <code>settings.yml</code>); requires a third-party MCP wrapper.</td>
+                <td>REST HTTP JSON endpoints (<code>/search</code>, <code>/scrape</code>, <code>/extract</code>, <code>/map</code>, <code>/crawl</code>) plus a native HTTP Streamable MCP server endpoint.</td>
               </tr>
               <tr data-searchable>
                 <td><strong>CORS &amp; Browser Execution</strong></td>
                 <td>Runs natively inside an unpacked Manifest V3 extension (<code>host_permissions: ["&lt;all_urls&gt;"]</code>) or TinyJS <code>txiki.js</code> bridge with zero server processes.</td>
                 <td>Cannot run inside a browser or extension; browser apps must call a hosted SearXNG backend over HTTP.</td>
+                <td>Cannot run inside a browser or extension; runs as a native OS/Docker server process called over HTTP.</td>
               </tr>
               <tr data-searchable>
-                <td><strong>Multi-User Anonymity &amp; Proxying</strong></td>
-                <td>Single-user / local-agent library issuing requests from the host machine IP (mitigated via <code>agent</code> open-API preset and per-engine circuit breakers).</td>
+                <td><strong>Multi-User Anonymity &amp; Security</strong></td>
+                <td>Single-user / local-agent library with connection-pinned DNS/IP SSRF protection, manual browser redirect guards, and fail-closed RFC 9309 UTF-8 <code>robots.txt</code>.</td>
                 <td>Strong multi-user privacy features: outgoing proxy rotation, Tor/Morty image proxy, result proxying, and shared IP traffic mixing across users.</td>
+                <td>Native Rust memory safety, SSRF filtering, <code>robots.txt</code> enforcement, and high-concurrency multi-client server throughput.</td>
               </tr>
             </tbody>
           </table>
@@ -1572,8 +1588,9 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
 
         <h3>When to Choose Which</h3>
         <ul>
-          <li><strong>Choose <code>fanoutJS</code></strong> when building an AI coding agent, desktop WebView2/TinyJS chatbot, browser extension, CLI research assistant, or MCP workflow that needs zero-setup search <em>plus</em> full-page Markdown extraction, bounded documentation crawling, offline BM25 memory, and strict LLM context-window token budgets.</li>
-          <li><strong>Choose SearXNG</strong> when hosting a shared, multi-user self-hosted web search portal on a home server or VPC where outgoing proxy rotation, image proxying, and 200+ regional/vertical engines are the primary goal.</li>
+          <li><strong>Choose <code>fanoutJS</code></strong> when building a TypeScript/JavaScript AI coding agent, desktop WebView2/TinyJS chatbot, browser extension, CLI research assistant, or MIT-licensed commercial product that needs zero-daemon search <em>plus</em> full-page Markdown extraction, bounded crawling, offline BM25 memory, and strict LLM context-window token budgets.</li>
+          <li><strong>Choose RustXNG</strong> when deploying a dedicated, multi-agent backend HTTP/MCP microservice on a server or homelab where compiled Rust + native Tantivy throughput and AGPL-3.0 licensing fit your stack.</li>
+          <li><strong>Choose SearXNG</strong> when hosting a shared, multi-user human privacy search portal with <code>!bangs</code>, Tor/outgoing proxy pools, image proxying, and 240+ regional/vertical engines.</li>
         </ul>
       </section>
 
@@ -1631,7 +1648,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
 
         <footer>
           <span><code>@argon/fanout-js</code> v1.1.4 · <a href="https://github.com/sckid1108/fanoutJS" target="_blank" rel="noopener noreferrer">github.com/sckid1108/fanoutJS</a> · MIT License</span>
-          <span>Companion LLM Spec: <code>docs/fanoutjs-llm.md</code> · <a href="https://www.buymeacoffee.com/tenuvahdesigns" target="_blank" rel="noopener noreferrer">Sponsor on Buy Me a Coffee (@tenuvahdesigns)</a></span>
+          <span>Companion Docs: <code>docs/fanoutjs-llm.md</code> · <a href="../COMPARISON.md"><code>COMPARISON.md</code></a> · <a href="https://www.buymeacoffee.com/tenuvahdesigns" target="_blank" rel="noopener noreferrer">Sponsor on Buy Me a Coffee (@tenuvahdesigns)</a></span>
         </footer>
       </section>
     </main>
