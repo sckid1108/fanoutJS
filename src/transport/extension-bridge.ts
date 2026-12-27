@@ -27,8 +27,23 @@ export class ExtensionBridgeTransport implements FetchTransport {
   }
 
   async request(req: TransportRequest): Promise<TransportResponse> {
-    const payload = { type: "FANOUT_TRANSPORT_FETCH", request: req };
-    const reply = await this.runtime.sendMessage(payload);
+    const { signal, onRedirectHop, ...request } = req;
+    if (onRedirectHop) throw new Error("Redirect callbacks cannot cross the extension bridge");
+    signal?.throwIfAborted();
+    const requestId = signal ? crypto.randomUUID() : undefined;
+    const pending = this.runtime.sendMessage({ type: "FANOUT_TRANSPORT_FETCH", requestId, request });
+    let cancel: (() => void) | undefined;
+    const reply = await (signal ? new Promise<Awaited<typeof pending>>((resolve, reject) => {
+      cancel = () => {
+        reject(signal.reason ?? new Error("Request aborted"));
+        void this.runtime.sendMessage({type:"FANOUT_TRANSPORT_CANCEL", requestId}).catch(() => {});
+      };
+      signal.addEventListener("abort", cancel, {once:true});
+      if (signal.aborted) cancel();
+      pending.then(resolve, reject);
+    }).finally(() => {
+      if (cancel) signal.removeEventListener("abort", cancel);
+    }) : pending);
 
     if (!reply || !reply.ok || !reply.response) {
       throw new Error(reply?.error ?? "MV3 extension transport fetch failed");

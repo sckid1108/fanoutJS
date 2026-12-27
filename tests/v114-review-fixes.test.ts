@@ -104,7 +104,7 @@ function runNodeModuleScript(scriptSource: string): Promise<{
 
 describe("v1.1.4 Review & Repair Plan Regressions (G01–G18)", () => {
   it("G01 (P1): preserves newer successful index writes when an older HTTP 404/410/451 settles before or after in empty and seeded indexes while keeping newer-removal-wins", async () => {
-    expect(FANOUT_VERSION).toBe("1.1.4");
+    expect(FANOUT_VERSION).toBe("1.1.5");
 
     for (const removalStatus of [404, 410, 451] as const) {
       for (const seeded of [false, true] as const) {

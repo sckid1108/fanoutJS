@@ -289,7 +289,27 @@ function makeHtmlScraperEngine(spec: HtmlSelectorSpec): EngineDefinition {
         } catch {
           continue;
         }
-        if (!resolvedUrl.startsWith("http") || seenUrls.has(resolvedUrl)) continue;
+        if (!resolvedUrl.startsWith("http")) continue;
+        const image = spec.primaryCategory === "images" ? card.querySelector("img") : null;
+        let mediaUrl: string | undefined;
+        let thumbnailUrl: string | undefined;
+        if (spec.primaryCategory === "images") {
+          const target = new URL(rawHref, spec.baseOrigin);
+          const asset = target.searchParams.get("imgurl") || image?.getAttribute("data-original");
+          const thumb = image?.getAttribute("data-src") || image?.getAttribute("src");
+          const http = (s?: string | null) => {
+            if (!s?.trim()) return;
+            try {
+              const u = new URL(s, spec.baseOrigin);
+              if (/^https?:$/.test(u.protocol)) return u.href;
+            } catch { /* Ignore a broken asset while retaining other valid metadata. */ }
+          };
+          mediaUrl = http(asset) || (/\.(?:png|jpe?g|webp|gif|avif)(?:[?#]|$)/i.test(resolvedUrl) ? resolvedUrl : undefined);
+          thumbnailUrl = http(thumb);
+          if (!mediaUrl && !thumbnailUrl) continue;
+        }
+        const identity = mediaUrl || thumbnailUrl || resolvedUrl;
+        if (seenUrls.has(identity)) continue;
 
         let title = "";
         for (const tSel of spec.titleSelectors) {
@@ -299,6 +319,7 @@ function makeHtmlScraperEngine(spec: HtmlSelectorSpec): EngineDefinition {
             break;
           }
         }
+        if (!title) title = image?.getAttribute("alt")?.trim() || "";
         if (!title) {
           title = (linkEl.textContent ?? "").replace(/\s+/g, " ").trim() || resolvedUrl;
         }
@@ -312,8 +333,9 @@ function makeHtmlScraperEngine(spec: HtmlSelectorSpec): EngineDefinition {
           }
         }
 
-        seenUrls.add(resolvedUrl);
+        seenUrls.add(identity);
         hits.push({
+          ...(mediaUrl || thumbnailUrl ? { mediaUrl, thumbnailUrl } : {}),
           engine: spec.id,
           rank: hits.length + 1,
           url: resolvedUrl,
@@ -688,7 +710,9 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
     async search(query, ctx) {
       const safe =
         ctx.safeSearch === true ? "&adlt=strict" : ctx.safeSearch === false ? "&adlt=off" : "";
-      const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}${safe}`;
+      const locale = ctx.language?.trim();
+      const market = locale ? "&mkt=" + encodeURIComponent(locale) + "&setlang=" + encodeURIComponent(locale.split("-")[0]) : "";
+      const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}${safe}${market}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
       assertHttpStatusNotBlocked("bing_images", res.status, res.statusText);
       if (!res.ok) throw new Error(`bing_images HTTP ${res.status}`);
@@ -804,13 +828,19 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         });
         throw parseErr;
       }
-      return (data.results ?? [])
-        .filter((r) => Boolean(r.links?.html))
+      if (!Array.isArray(data?.results) || "errors" in data || "error" in data) {
+        throw new Error("Invalid Unsplash search response");
+      }
+      if (data.results.length && !data.results.some(r => r?.links?.html && (r.urls?.regular || r.urls?.small))) {
+        throw new Error("Unsplash returned no usable photo records");
+      }
+      return data.results
+        .filter((r) => Boolean(r?.links?.html && (r.urls?.regular || r.urls?.small)))
         .map((r, idx): RawEngineHit => ({
           engine: "unsplash",
           rank: idx + 1,
           url: r.links!.html!,
-          title: r.alt_description || r.description || `Unsplash photo (${query})`,
+          title: r.alt_description || r.description || "Unsplash photo",
           snippet: r.user?.name ? `Photo by ${r.user.name} on Unsplash` : "Unsplash photo",
           author: r.user?.name,
           thumbnailUrl: r.urls?.small,

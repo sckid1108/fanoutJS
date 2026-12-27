@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.1.5] - 2026-12-27
+
+- Keep image captions, thumbnails and original assets together during fusion. Extract image metadata from Qwant and Google cards.
+- Score candidates before truncating results and match word boundaries for Latin phrases.
+- Use exact cache matches by default on image engines and preserve cached hits if Unsplash returns a malformed response.
+- Forward cancellation across the extension message boundary using request IDs.
+
 ## [1.1.4] - 2026-12-17
 
 ### Added

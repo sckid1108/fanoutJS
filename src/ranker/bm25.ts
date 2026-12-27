@@ -156,6 +156,10 @@ export function scoreTextsWithBm25(
   }
 
   const normalizedQuery = query.normalize("NFKC").trim().toLowerCase();
+  const cjk = CJK_SCRIPT_RUN_RE.test(normalizedQuery);
+  CJK_SCRIPT_RUN_RE.lastIndex = 0;
+  const literal = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const phrase = cjk ? null : new RegExp("(?<![\\p{L}\\p{N}])" + literal + "(?![\\p{L}\\p{N}])", "u");
   const docTokenLists = documents.map((d) => tokenizeForBm25(d));
   const totalLen = docTokenLists.reduce((acc, list) => acc + list.length, 0);
   const avgDl = totalLen > 0 ? totalLen / N : 1;
@@ -190,11 +194,11 @@ export function scoreTextsWithBm25(
       score += idf * ((f * (k1 + 1)) / denom);
     }
 
-    const minPhraseLen = CJK_CHAR_RE.test(normalizedQuery) ? 2 : 4;
-    CJK_CHAR_RE.lastIndex = 0;
+    const minPhraseLen = cjk ? 2 : 4;
+    const text = rawDoc.normalize("NFKC").toLowerCase();
     if (
       normalizedQuery.length >= minPhraseLen &&
-      rawDoc.normalize("NFKC").toLowerCase().includes(normalizedQuery)
+      (phrase ? phrase.test(text) : text.includes(normalizedQuery))
     ) {
       score += 1.25;
     }

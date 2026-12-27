@@ -1,7 +1,7 @@
-# `fanoutJS` (`@argon/fanout-js` v1.1.4) — LLM Coding Agent Integration Specification
+# `fanoutJS` (`@argon/fanout-js` v1.1.5) — LLM Coding Agent Integration Specification
 
 > **Audience**: Autonomous LLM coding agents integrating `@argon/fanout-js` into TypeScript/JavaScript applications, tool-calling loops, browser extensions, WebView2/TinyJS desktop apps, or MCP environments.
-> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@1.1.4`, ESM `"type": "module"`).
+> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@1.1.5`, ESM `"type": "module"`).
 > **Architecture Comparison (`fanoutJS` vs. SearXNG vs. RustXNG)**: See [`COMPARISON.md`](../COMPARISON.md).
 
 ---

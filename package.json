@@ -1,6 +1,6 @@
 {
   "name": "@argon/fanout-js",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Zero-key pure-TypeScript SearXNG-style metasearch fan-out, RRF fusion, @mozilla/readability + turndown Markdown reader, bounded BFS crawler, local BM25 index, stdio MCP server, and unpacked Manifest V3 browser extension.",
   "license": "MIT",
   "author": "Tenuvah Designs (https://github.com/sckid1108)",
