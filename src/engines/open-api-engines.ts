@@ -1,3 +1,4 @@
+import { FanoutError } from "../errors.js";
 import { sliceToCodePointBoundary } from "../ranker/compressor.js";
 import type {
   EngineContext,
@@ -52,7 +53,7 @@ function reconstructOpenAlexAbstract(
     .join(" ");
 }
 
-export class EngineBlockedError extends Error {
+export class EngineBlockedError extends FanoutError {
   public readonly status: number;
   public readonly retryAfterMs?: number;
   constructor(engine: string, status: number, detail: string, retryAfterMs?: number) {
@@ -290,7 +291,7 @@ export async function fetchProviderJson<T>(
     timeoutMs: ctx.timeoutMs,
     headers: {
       Accept: "application/json",
-      "User-Agent": "fanoutJS/1.1.6 (+https://github.com/sckid1108/fanoutJS)",
+      "User-Agent": "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)",
       ...headers,
     },
   });
@@ -933,7 +934,7 @@ export const OPEN_API_ENGINES: EngineDefinition[] = [
     supportsSafeSearch: true,
     async search(query, ctx) {
       const over18Param =
-        ctx.safeSearch === true ? "&include_over_18=off" : "&include_over_18=on";
+        ctx.safeSearch === false ? "&include_over_18=on" : "&include_over_18=off";
       const url = `https://www.reddit.com/search.json?q=${encodeURIComponent(
         query
       )}&sort=relevance&limit=${Math.min(ctx.maxPerEngine, 12)}&raw_json=1${over18Param}`;
@@ -971,7 +972,7 @@ export const OPEN_API_ENGINES: EngineDefinition[] = [
         .map((c, idx): RawEngineHit | null => {
           const d = c.data;
           if (!d || (!d.permalink && !d.url)) return null;
-          if (ctx.safeSearch === true && d.over_18) return null;
+          if (ctx.safeSearch !== false && d.over_18) return null;
           const postUrl = d.permalink ? `https://www.reddit.com${d.permalink}` : d.url!;
           const body = sliceToCodePointBoundary(
             (d.selftext ?? "").replace(/\s+/g, " ").trim(),

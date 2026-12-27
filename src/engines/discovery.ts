@@ -6,7 +6,7 @@ export type Lookup = (query: string, ctx: EngineContext, n: number) => Promise<I
 export const params = (obj: Record<string, string | number>) =>
   new URLSearchParams(Object.entries(obj).map(([k, v]) => [k, String(v)])).toString();
 const plain = (s: string) => String(s ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-const userAgent = "fanoutJS/1.1.6 (+https://github.com/sckid1108/fanoutJS)";
+const userAgent = "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)";
 
 export function adapter(id: EngineId, category: EngineCategory, lookup: Lookup, safe = false, keyed = false): EngineDefinition {
   return {
@@ -68,11 +68,22 @@ function wiki(id: "wikibooks" | "wikivoyage" | "wikispecies" | "wikiquote" | "wi
 
 const wikidataImages: Lookup = async (q, ctx, n) => {
   const base = "https://www.wikidata.org/w/api.php?";
-  const data = await json(ctx, base + params({ action: "wbsearchentities", search: q, language: resolveWikimediaLanguageLabel(ctx.language), format: "json", limit: 8, origin: "*" }));
-  const entities = rows(data.search).filter(r => /^Q\d+$/.test(r.id) && r.label?.toLowerCase() === q.toLowerCase());
+  const lang = resolveWikimediaLanguageLabel(ctx.language || (/\p{Script=Han}/u.test(q) ? "zh" : "en"));
+  // A bare Hebrew noun may name a deity, a movie or a surname. Look up its definite form when ambiguous.
+  const lookup = async (search: string) => json(ctx, base + params({ action: "wbsearchentities", search, language: lang, uselang: lang, format: "json", limit: 8, origin: "*" }));
+  const data = await lookup(q);
+  const entities = rows(data.search).filter(r => /^Q\d+$/.test(r.id) && (r.label?.toLowerCase() === q.toLowerCase() || r.match?.text?.toLowerCase() === q.toLowerCase()));
+  if (lang === "he" && /^\p{Script=Hebrew}+$/u.test(q) && !q.startsWith("ה") &&
+      entities.length > 1 && entities.some(e => e.label === q && /^(?:אל |אלת |סרט|סמל|שם משפחה)/u.test(e.description))) {
+    const definite = "ה" + q;
+    const candidate = rows((await lookup(definite)).search).find(e => /^Q\d+$/.test(e.id) && e.label === definite);
+    if (candidate && !/^(?:אל |אלת |סרט|סמל|שם משפחה)/u.test(candidate.description)) entities.unshift({...candidate, label: q});
+  }
   if (!entities.length) return [];
   // Use the highest ranked exact label. Other identical names can refer to unrelated subjects.
-  const entity = entities[0];
+  // Prefer exact labels over astronomical aliases. Prefer an exact common name over unrelated games and titles.
+  const entity = entities.find(e => e.match?.text?.toLowerCase() === q.toLowerCase() && /\bspecies\b/i.test(e.description))
+    ?? entities.find(e => e.label?.toLowerCase() === q.toLowerCase()) ?? entities[0];
   const doc = await json(ctx, base + params({ action: "wbgetclaims", entity: entity.id, property: "P18", format: "json", origin: "*" }));
   if (!doc.claims) throw new Error("Missing Wikidata claims");
   return rows(doc.claims.P18 ?? []).filter(c => c.rank !== "deprecated").flatMap(c => {
@@ -80,7 +91,7 @@ const wikidataImages: Lookup = async (q, ctx, n) => {
     if (typeof name !== "string" || !/\.(jpe?g|png|webp|gif)$/i.test(name)) return [];
     const file = encodeURIComponent(name.replaceAll(" ", "_"));
     return [{
-      title: entity.label, snippet: entity.description, url: "https://commons.wikimedia.org/wiki/File:" + file,
+      title: entity.label?.toLowerCase() === q.toLowerCase() ? entity.label : q, snippet: entity.description, url: "https://commons.wikimedia.org/wiki/File:" + file,
       mediaUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/" + file + "?width=960",
       thumbnailUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/" + file + "?width=330", metadata: { entity: entity.id }
     }];

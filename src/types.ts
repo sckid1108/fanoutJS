@@ -25,7 +25,8 @@ export type EnginePreset =
   | "open_apis"
   | "all";
 
-export type EngineId =
+export type EngineId = BuiltinEngineId | (string & {});
+export type BuiltinEngineId =
   // Zero-Key Open APIs & Feeds
   | "wikipedia"
   | "wikidata"
@@ -115,6 +116,8 @@ export interface RawEngineHit {
 }
 
 export interface FusedSearchHit {
+  /** Derived from text evidence, not visual recognition. */
+  confidence?: "strong" | "partial";
   url: string;
   canonicalUrl: string;
   title: string;
@@ -170,6 +173,8 @@ export interface TransportResponse {
 }
 
 export interface FetchTransport {
+  /** True only if the adapter validates every redirect before following it. */
+  readonly supportsRedirectHooks?: boolean;
   readonly name: string;
   request(req: TransportRequest): Promise<TransportResponse>;
 }
@@ -228,6 +233,7 @@ export interface EngineHealthSnapshot {
 }
 
 export interface EngineRunOutcome {
+  stopReason?: "satisfied" | "deadline" | "cancelled";
   engine: EngineId;
   ok: boolean;
   hitCount: number;
@@ -294,6 +300,8 @@ export interface WebSearchOptions {
   preset?: EnginePreset;
   /** Disable routed fallback when reproducing a static preset. Explicit engine lists are always static. */
   adaptive?: boolean;
+  /** Optional trusted host check. Supply a bounded fetcher that enforces your URL and privacy policy. */
+  verifyPreview?: (url: string, signal?: AbortSignal) => Promise<boolean>;
   categories?: EngineCategory[] | string;
   maxResults?: number;
   maxPerEngine?: number;
@@ -306,7 +314,7 @@ export interface WebSearchOptions {
   fullResults?: boolean;
   freshness?: FreshnessHint;
   forceFresh?: boolean;
-  /** Enable/disable approximate paraphrase cache matching (default: true with order/direction guard) */
+  /** Enable/disable approximate paraphrase cache matching (default: false, isolated cache) */
   allowParaphraseCache?: boolean;
   format?: ExportFormat;
   language?: string;
@@ -361,6 +369,9 @@ export interface CacheStore {
 }
 
 export interface FanoutSettings {
+  adaptive?: boolean;
+  /** Explicit engine restrictions apply to all routing modes. */
+  allowedEngines?: EngineId[];
   defaultPreset: EnginePreset;
   engines: EngineId[];
   timeoutMs: number;

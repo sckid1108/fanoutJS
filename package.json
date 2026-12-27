@@ -1,6 +1,6 @@
 {
   "name": "@argon/fanout-js",
-  "version": "1.1.6",
+  "version": "2.0.0",
   "description": "Zero-key pure-TypeScript SearXNG-style metasearch fan-out, RRF fusion, @mozilla/readability + turndown Markdown reader, bounded BFS crawler, local BM25 index, stdio MCP server, and unpacked Manifest V3 browser extension.",
   "license": "MIT",
   "author": "Tenuvah Designs (https://github.com/sckid1108)",
@@ -34,16 +34,16 @@
     "typescript"
   ],
   "type": "module",
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/public.js",
+  "module": "./dist/public.js",
+  "types": "./dist/public.d.ts",
   "bin": {
     "fanout-mcp": "./dist/cli/fanout-mcp.js"
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "types": "./dist/public.d.ts",
+      "import": "./dist/public.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",
@@ -52,6 +52,10 @@
     "./mcp": {
       "types": "./dist/cli/fanout-mcp.d.ts",
       "import": "./dist/cli/fanout-mcp.js"
+    },
+    "./compat": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
@@ -62,15 +66,23 @@
     "docs/provider-guide.md",
     "docs/searxng-review.md",
     "scripts/benchmark.mjs",
-    "extension",
     "settings.yml",
     "README.md",
     "COMPARISON.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "!extension/dist/*.map",
+    "!dist/**/*.map",
+    "docs/MIGRATION.md",
+    "scripts/prepare.mjs",
+    "extension/manifest.json",
+    "extension/icons",
+    "extension/app.html",
+    "extension/dist/*.js",
+    "!docs/assets/fanoutjs-logo.png"
   ],
   "scripts": {
-    "build:lib": "tsc -p tsconfig.build.json",
+    "build:lib": "node scripts/prepare.mjs",
     "build:ext": "node scripts/build-extension.mjs",
     "build": "npm run build:lib && npm run build:ext",
     "build:release": "npm run typecheck && npm run build",
@@ -79,19 +91,26 @@
     "mcp": "node dist/cli/fanout-mcp.js",
     "typecheck": "tsc --noEmit",
     "benchmark:live": "node scripts/benchmark.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/prepare.mjs"
+  },
+  "overrides": {
+    "htmlparser2": "11.0.0"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
-    "linkedom": "^0.18.9",
     "turndown": "^7.2.0",
     "turndown-plugin-gfm": "^1.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
     "@types/turndown": "^5.0.5",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.7"
+    "vitest": "^5.1.2",
+    "linkedom": "^0.18.9"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

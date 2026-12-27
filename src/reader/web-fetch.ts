@@ -1,3 +1,5 @@
+import { FanoutError, HttpError } from "../errors.js";
+import { IsomorphicDomParser } from "./dom-parser.js";
 import {
   beginCacheWriteOrderTicket,
   CACHE_PEEK_ENTRY_META_SYMBOL,
@@ -80,7 +82,7 @@ function sniffMissingMediaEssence(bodyText: string): string {
   return "text/plain";
 }
 
-export class UnsupportedMediaTypeError extends Error {
+export class UnsupportedMediaTypeError extends FanoutError {
   public readonly contentType: string;
   public readonly url: string;
   constructor(contentType: string, url: string, detail?: string) {
@@ -1810,10 +1812,10 @@ export async function executeWebFetch(
             primaryCacheKey: cacheKey,
           });
         }
-        throw new Error(`HTTP ${res.status} ${res.statusText} fetching ${normalizedUrl}`);
+        throw new HttpError(res.status, normalizedUrl, res.statusText);
       }
 
-      doc = extractDocumentFromTransportResponse(
+      doc = await extractWithinBudget(deadlineAt, options?.signal,
         res,
         normalizedUrl,
         candidateFinalUrl,
@@ -1896,6 +1898,35 @@ export async function executeWebFetch(
  * Shared media-type classifier, binary payload guard, and readable document constructor
  * reused across both `webFetch` and `webCrawl` (Ponytail Track B & Finding 14).
  */
+export async function extractWithinBudget(
+  deadline: number, signal: AbortSignal | undefined,
+  ...args: Parameters<typeof extractDocumentFromTransportResponse>
+): Promise<FetchedDocument> {
+  const [res, url, finalUrl, deps, opts] = args;
+  if (res.text.length < 96000 || !/html/i.test(res.contentType) || !import.meta.url?.endsWith("/reader/web-fetch.js")
+      || typeof process === "undefined" || !process.versions?.node || !(deps.dom instanceof IsomorphicDomParser)
+      || !deps.dom.workerCompatible) return extractDocumentFromTransportResponse(...args);
+  const spec = "node:worker_threads";
+  const { Worker } = await import(/* @vite-ignore */ spec) as typeof import("node:worker_threads");
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("Reader timeout");
+  const worker = new Worker(new URL("./extract-worker.js", import.meta.url), {
+    workerData: [{ ...res, headers: {} }, url, finalUrl, opts], execArgv: []
+  });
+  try {
+    const result = new Promise<FetchedDocument>((resolve, reject) => {
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      worker.once("exit", () => reject(new Error("Reader worker stopped")));
+    });
+    const doc = await raceReaderDeadline(() => result, deadline, remaining, url, signal);
+    Object.defineProperty(doc, RAW_RESPONSE_DIGEST_SYMBOL, { value: computeRawBodyDigest(res.contentType, res.text) });
+    return doc;
+  } finally {
+    await worker.terminate();
+  }
+}
+
 export function extractDocumentFromTransportResponse(
   res: TransportResponse,
   normalizedUrl: string,
@@ -2055,10 +2086,15 @@ export function extractDocumentFromTransportResponse(
       deps.dom,
       opts.charThreshold
     );
-    const bodyMd = htmlToCleanMarkdown(extracted.cleanHtml, {
+    // Some services send HTTP 200 for a cookie interstitial. Never cache it as article evidence.
+    if (extracted.textContent.length < 650 && /cookies must be enabled/i.test(extracted.textContent) &&
+        /reload this page to continue/i.test(extracted.textContent)) {
+      throw new FanoutError("Reader received a cookie challenge instead of page content");
+    }
+    const bodyMd = extracted.limited ? extracted.textContent : htmlToCleanMarkdown(extracted.cleanHtml, {
       includeLinks: opts.includeLinks,
       includeImages: opts.includeImages,
-    });
+    }, deps.dom);
 
     const headerLines: string[] = [`# ${extracted.title}`];
     const metaBits = [
@@ -2086,7 +2122,7 @@ export function extractDocumentFromTransportResponse(
       textContent: extracted.textContent,
       contentType: res.contentType,
       extractionMethod: extracted.method,
-      truncated: res.truncated,
+      truncated: res.truncated || !!extracted.limited,
       byteLength: res.byteLength,
       estimatedTokens: estimateTokens(fullMd),
       fromCache: false,

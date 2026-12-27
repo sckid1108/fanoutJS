@@ -1459,10 +1459,6 @@ function loadOptionalYaml(explicitPath?: string): { yaml?: string; resolvedPath?
     const abs = resolve(explicitPath);
     return { yaml: readFileSync(abs, "utf8"), resolvedPath: abs };
   }
-  const defaultLocal = resolve(process.cwd(), "settings.yml");
-  if (existsSync(defaultLocal)) {
-    return { yaml: readFileSync(defaultLocal, "utf8"), resolvedPath: defaultLocal };
-  }
   return {};
 }
 

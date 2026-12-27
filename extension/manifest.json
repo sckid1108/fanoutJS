@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "fanoutJS — Zero-Key Metasearch & Markdown Reader",
-  "version": "1.1.6",
+  "version": "2.0.0",
   "description": "Zero-key SearXNG-style multi-engine RRF search and DOMParser + Readability + Turndown full-page Markdown reader without CORS blocks.",
   "icons": {
     "16": "icons/icon16.png",
@@ -10,7 +10,6 @@
   },
   "permissions": [
     "storage",
-    "offscreen",
     "sidePanel"
   ],
   "host_permissions": [

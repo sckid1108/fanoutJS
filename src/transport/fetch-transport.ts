@@ -1,3 +1,4 @@
+import { RedirectNotFollowedError } from "../errors.js";
 import {
   isIpLiteralHostname,
   resolveAndValidateConnectAddress,
@@ -18,8 +19,20 @@ export function extractCharsetFromContentType(contentType: string): string {
   return raw || "utf-8";
 }
 
-const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const DEFAULT_USER_AGENT = "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)";
+
+function decodeBody(bytes: Uint8Array, type: string): string {
+  let charset = extractCharsetFromContentType(type);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) charset = "utf-16le";
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = "utf-16be";
+  else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) charset = "utf-8";
+  else if (!/;\s*charset\s*=/i.test(type) && /html/i.test(type)) {
+    const head = new TextDecoder().decode(bytes.subarray(0, 1024));
+    charset = head.match(/<meta\b[^>]*?\bcharset\s*=\s*["']?([a-z0-9._-]+)/i)?.[1] ?? charset;
+  }
+  try { return new TextDecoder(charset).decode(bytes); }
+  catch { return new TextDecoder().decode(bytes); }
+}
 
 function raceWithAbortSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
@@ -111,6 +124,7 @@ export interface PinnedConnectionRequest {
   parsedUrl: URL;
   pinnedAddress?: string;
   pinnedFamily?: 4 | 6;
+  validatedAddresses?: Array<{ address: string; family: 4 | 6 }>;
   method: "GET" | "POST";
   headers: Record<string, string>;
   body?: string;
@@ -201,6 +215,7 @@ function loadNodePinnedRuntime(): Promise<NodeNetRuntime | null> {
                 method: pReq.method,
                 headers: outgoingHeaders,
                 servername: isHttps && !isLiteral ? unbracketedHost : undefined,
+                ...{ autoSelectFamily: true },
                 lookup: pReq.pinnedAddress
                   ? (_host, lookupOpts, cb) => {
                       const fam =
@@ -215,7 +230,7 @@ function loadNodePinnedRuntime(): Promise<NodeNetRuntime | null> {
                             err: NodeJS.ErrnoException | null,
                             addrs: Array<{ address: string; family: number }>
                           ) => void
-                        )(null, [{ address: pReq.pinnedAddress!, family: fam }]);
+                        )(null, pReq.validatedAddresses ?? [{ address: pReq.pinnedAddress!, family: fam }]);
                       } else {
                         cb(null, pReq.pinnedAddress!, fam);
                       }
@@ -237,7 +252,7 @@ function loadNodePinnedRuntime(): Promise<NodeNetRuntime | null> {
 
                 // Do not read body on redirect responses; caller inspects Location header
                 if (REDIRECT_STATUSES.has(status) && headers.location) {
-                  res.resume();
+                  pReq.signal.removeEventListener("abort", onAbort);
                   resolve({
                     status,
                     statusText,
@@ -246,6 +261,7 @@ function loadNodePinnedRuntime(): Promise<NodeNetRuntime | null> {
                     bodyBytes: new Uint8Array(0),
                     truncated: false,
                   });
+                  clientReq.destroy();
                   return;
                 }
 
@@ -263,6 +279,10 @@ function loadNodePinnedRuntime(): Promise<NodeNetRuntime | null> {
                   const brotli = createBrotliDecompress();
                   res.pipe(brotli);
                   stream = brotli;
+                }
+
+                if (stream !== res) {
+                  res.on("error", (err) => (stream as unknown as import("node:stream").Duplex).destroy(err));
                 }
 
                 const chunks: Uint8Array[] = [];
@@ -388,6 +408,7 @@ export interface NativeFetchTransportOptions extends SsrfValidationOptions {
  */
 export class NativeFetchTransport implements FetchTransport {
   public readonly name = "native-fetch";
+  public readonly supportsRedirectHooks = true;
   private readonly fetchImpl?: typeof fetch;
   private readonly hasCustomFetch: boolean;
   private readonly options: NativeFetchTransportOptions;
@@ -484,6 +505,7 @@ export class NativeFetchTransport implements FetchTransport {
               parsedUrl: currentTarget.parsedUrl,
               pinnedAddress: currentTarget.pinnedAddress,
               pinnedFamily: currentTarget.pinnedFamily,
+              validatedAddresses: currentTarget.validatedAddresses,
               method: currentMethod,
               headers: currentHeaders,
               body: currentBody,
@@ -538,14 +560,7 @@ export class NativeFetchTransport implements FetchTransport {
             );
           }
           const contentType = rawRes.headers["content-type"] ?? "";
-          const charset = extractCharsetFromContentType(contentType);
-          let text: string;
-          try {
-            text = new TextDecoder(charset).decode(rawRes.bodyBytes);
-          } catch {
-            text = new TextDecoder("utf-8").decode(rawRes.bodyBytes);
-          }
-
+          const text = decodeBody(rawRes.bodyBytes, contentType);
           return {
             ok: rawRes.status >= 200 && rawRes.status < 300,
             status: rawRes.status,
@@ -580,11 +595,7 @@ export class NativeFetchTransport implements FetchTransport {
           response.type === "opaqueredirect" ||
           (response.status === 0 && !response.ok)
         ) {
-          throw new SsrfBlockedError(
-            currentTarget.safeHref,
-            currentTarget.parsedUrl.hostname,
-            "opaque-redirect-cannot-verify-destination"
-          );
+          throw new RedirectNotFollowedError(currentTarget.safeHref);
         }
 
         if (REDIRECT_STATUSES.has(response.status)) {
@@ -696,14 +707,7 @@ export class NativeFetchTransport implements FetchTransport {
         offset += c.byteLength;
       }
 
-      const charset = extractCharsetFromContentType(contentType);
-      let text: string;
-      try {
-        text = new TextDecoder(charset).decode(merged);
-      } catch {
-        text = new TextDecoder("utf-8").decode(merged);
-      }
-
+      const text = decodeBody(merged, contentType);
       return {
         ok: response.ok,
         status: response.status,

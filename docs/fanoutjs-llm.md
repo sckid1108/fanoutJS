@@ -1,7 +1,7 @@
-# `fanoutJS` (`@argon/fanout-js` v1.1.6) — LLM Coding Agent Integration Specification
+# `fanoutJS` (`@argon/fanout-js` v2.0.0) — LLM Coding Agent Integration Specification
 
 > **Audience**: Autonomous LLM coding agents integrating `@argon/fanout-js` into TypeScript/JavaScript applications, tool-calling loops, browser extensions, WebView2/TinyJS desktop apps, or MCP environments.
-> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@1.1.6`, ESM `"type": "module"`).
+> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@2.0.0`, ESM `"type": "module"`).
 > **Architecture Comparison (`fanoutJS` vs. SearXNG vs. RustXNG)**: See [`COMPARISON.md`](../COMPARISON.md).
 
 ---
@@ -13,8 +13,8 @@ Select the initialization pattern matching your target execution environment:
 | Target Runtime | Import Specifier | Client Instantiation | CORS / Network Behavior |
 |---|---|---|---|
 | **Node.js / Bun / Deno / CLI** | `@argon/fanout-js` | `await FanoutClient.create(config)` | Native OS `fetch()`; zero CORS blocks; auto-loads `linkedom` `DOMParser`. |
-| **Unpacked MV3 Extension Page** | `@argon/fanout-js` | `new FanoutClient({ transport: new ExtensionBridgeTransport() })` | Zero CORS blocks via MV3 `<all_urls>` service worker; native `window.DOMParser`. |
-| **TinyJS (`WebView2` + `txiki.js`)** | Bundled ESM (`--external:linkedom`) | `new FanoutClient({ transport: tinyIpcTransport })` | WebView2 runs `DOMParser` + Readability + Turndown; `txiki.js` runs CORS-free `fetch()`. |
+| **Unpacked MV3 Extension Page** | `@argon/fanout-js` | `new FanoutClient()` | Native DOM and fetch. Opaque redirects raise `RedirectNotFollowedError`. |
+| **TinyJS and WebView2** | Backend bundle | `client.withTransport(t)` | Use an injected DOM parser and enforce redirects in the backend. |
 | **Standard Browser SPA (no ext)** | `@argon/fanout-js` | `new FanoutClient(config)` | Subject to browser CORS: pass `preset: "open_apis"` (or CORS-enabled engines) and `deepReadTopN: 0`. |
 | **OpenAI / WebLLM Tool Loop** | `@argon/fanout-js` | `FANOUT_LLM_TOOLS` + `dispatchFanoutToolCall(client, name, args)` | Validates `snake_case` tool args strictly and returns pre-budgeted string output. |
 | **MCP Host (Claude / Cursor / AGY)** | CLI: `dist/cli/fanout-mcp.js` (or `@argon/fanout-js/mcp`) | `node dist/cli/fanout-mcp.js [--config settings.yml]` | `stdio` JSON-RPC 2.0 server supporting both newline-delimited JSON and `Content-Length` framing. |
@@ -48,6 +48,8 @@ Select the initialization pattern matching your target execution environment:
 
 ---
 
+See [migration and transport rules](./MIGRATION.md) for v2. The MCP server loads configuration only when explicitly requested with `--config`.
+
 ## 3. Public TypeScript SDK Contract (`@argon/fanout-js`)
 
 ### 3.1 Client Construction
@@ -59,26 +61,15 @@ import {
   MemoryCacheStore,
   ChromeStorageCacheStore,
   NativeFetchTransport,
-  ExtensionBridgeTransport,
   FANOUT_VERSION,
   type FanoutClientConfig,
 } from "@argon/fanout-js";
 
-interface FanoutClientConfig {
-  transport?: FetchTransport;               // default: new NativeFetchTransport(...)
-  dom?: DomParserProvider;                  // default: linkedom via FanoutClient.create(), or window.DOMParser
-  cache?: CacheStore;                       // default: new MemoryCacheStore(250)
-  cacheNamespace?: string;                  // isolates shared CacheStore keys across deployments
-  settings?: Partial<FanoutSettings>;       // programmatic overrides
-  settingsYaml?: string;                    // raw YAML text (strictly validated)
-  extraEngines?: EngineDefinition[];        // custom zero-key search adapters
-  semanticCacheThreshold?: number;          // paraphrase Jaccard threshold, default: 0.8
-  allowedHosts?: readonly string[];         // explicit private/LAN host allowlist under SSRF guard
-  dnsLookup?: (hostname: string) => Promise<string[]>; // optional DNS-rebinding IP verifier
-  localIndex?: LocalDocumentIndex;          // default: new LocalDocumentIndex()
-  autoIndexFetchedPages?: boolean;          // default: false (auto-indexes webFetch + deepRead pages)
-}
-
+const config: FanoutClientConfig = {
+  settings: { reader: { respectRobotsTxt: true } },
+  cache: new MemoryCacheStore(300, 32 * 1024 * 1024),
+  localIndex: new LocalDocumentIndex({ maxDocuments: 1000, maxBytes: 32 * 1024 * 1024 })
+};
 const client = await FanoutClient.create(config);
 ```
 
@@ -100,7 +91,7 @@ const res = await client.webSearch("Raft leader election split vote", {
   fullResults: false,            // true = uncompressed excerpts
   freshness: "auto",             // "auto" | "live" (15m) | "current" (6h) | "evergreen" (7d)
   forceFresh: false,             // bypass cache read; empty refresh invalidates prior cached hits
-  allowParaphraseCache: true,    // false = exact normalized query cache only
+  allowParaphraseCache: false,   // default, opt in explicitly for approximate reuse
   format: "markdown",            // "markdown" | "json" | "html" | "csv" | "rss"
   language: undefined,           // BCP-47 tag e.g. "en", "fr", "ja-JP" (strictly validated)
   safeSearch: undefined,         // true skips engines where supportsSafeSearch === false (adds res.warnings)
@@ -247,8 +238,8 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
 
 | Tool Name | Required Args (`snake_case`) | Optional Args (`snake_case`) | Return String |
 |---|---|---|---|
-| `web_search` | `query: string` | `engines: string \| string[]`, `max_output_tokens: number`, `freshness: "auto"\|"live"\|"current"\|"evergreen"`, `force_fresh: boolean`, `full_results: boolean`, `include_local_index: boolean`, `format: ExportFormat` | Budgeted search results in `format` (default `"markdown"`). |
-| `web_fetch` *(alias: `fetch_url`)* | `url: string` | `focus_query: string`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `format: ExportFormat` | Extracted/compressed page in `format` (default `"markdown"`). |
+| `web_search` | `query: string` | `max_results: number`, `language: string`, `safe_search: boolean`, `deep_read: number`, `engines: string \| string[]`, `max_output_tokens: number`, `freshness: "auto"\|"live"\|"current"\|"evergreen"`, `force_fresh: boolean`, `full_results: boolean`, `include_local_index: boolean`, `format: ExportFormat` | Budgeted search results in `format` (default `"markdown"`). |
+| `web_fetch` *(alias: `fetch_url`)* | `url: string` | `focus_query: string`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `format: ExportFormat` | Up to 8,000 tokens by default in `format` (default `"markdown"`). |
 | `web_map` | `url: string` | `path_prefix: string`, `include_external: boolean`, `include_subdomains: boolean`, `include_sitemap: boolean`, `max_links: number`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `format: ExportFormat` | Deduplicated site map in `format`. |
 | `web_crawl` | `url: string` | `focus_query: string`, `max_pages: number`, `max_depth: number`, `path_prefix: string`, `include_subdomains: boolean`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `auto_index: boolean`, `format: ExportFormat` | Globally BM25-ranked multi-page crawl output in `format` (JSON includes `totalRankedPages`, `returnedPages`, and `budgetTruncated`, shortening excerpts before dropping top matches). |
 | `local_index` | `title: string`, `markdown: string` | `url: string`, `id: string`, `site_name: string`, `tags: string[]` | JSON confirmation `{ ok: true, id, canonicalUrl, tokenCount, totalIndexedDocuments }`. |
@@ -285,6 +276,7 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
 
 ```yaml
 search:
+  adaptive: true
   default_preset: agent          # agent | open_apis | general | dev | science | packages | news | images | media | all
   timeout_ms: 6500
   max_results: 10
@@ -377,7 +369,7 @@ const sqliteCache: CacheStore = {
 import { EngineBlockedError, type EngineDefinition } from "@argon/fanout-js";
 
 const internalDocsEngine: EngineDefinition = {
-  id: "mdn",                     // override an existing slot or cast a custom ID as EngineId
+  id: "my_catalog",              // custom IDs are supported
   label: "Custom Docs Search",
   kind: "open_api",
   categories: ["it"],
@@ -392,11 +384,11 @@ const internalDocsEngine: EngineDefinition = {
       timeoutMs: ctx.timeoutMs,
     });
     if (res.status === 429) {
-      throw new EngineBlockedError("mdn", 429, "Rate limited", 60_000);
+      throw new EngineBlockedError("my_catalog", 429, "Rate limited", 60_000);
     }
     const data = JSON.parse(res.text) as { items: Array<{ url: string; title: string; summary: string }> };
     return data.items.map((item, idx) => ({
-      engine: "mdn",
+      engine: "my_catalog",
       rank: idx + 1,
       url: item.url,
       title: item.title,

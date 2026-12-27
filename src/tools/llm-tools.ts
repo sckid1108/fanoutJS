@@ -110,6 +110,10 @@ export const FANOUT_LLM_TOOLS = [
             type: "string",
             description: "Search query or factual question.",
           },
+          max_results: { type: "integer", minimum: 0, maximum: 500 },
+          language: { type: "string", description: "Language tag, for example en-US or ja-JP." },
+          safe_search: { type: "boolean", description: "Require filtering by supported providers." },
+          deep_read: { type: "integer", minimum: 0, maximum: 50, description: "Number of pages to read." },
           preset: { type:"string", enum:Object.keys(ENGINE_PRESETS), description:"Use images to look up pictures. Default agent selects sources by query." },
           engines: {
             type: "string",
@@ -154,7 +158,7 @@ export const FANOUT_LLM_TOOLS = [
     function: {
       name: "web_fetch",
       description:
-        "Full-Page Reader: fetches a specific URL and converts main content into clean GitHub-Flavored Markdown via DOMParser, @mozilla/readability, and turndown.",
+        "Reads up to 8,000 tokens by default from a specific URL and converts main content into clean GitHub-Flavored Markdown via DOMParser, @mozilla/readability, and turndown.",
       parameters: {
         type: "object",
         properties: {
@@ -480,6 +484,10 @@ export async function dispatchFanoutToolCall(
     const res = await client.webSearch(args.query, {
       engines,
       preset: parsePresetToolArg(args.preset),
+      maxResults: parseOptionalNonNegativeIntArg(args.max_results, "max_results"),
+      language: parseOptionalStringArg(args.language, "language"),
+      safeSearch: parseOptionalBooleanArg(args.safe_search, "safe_search"),
+      deepReadTopN: parseOptionalNonNegativeIntArg(args.deep_read, "deep_read"),
       maxOutputTokens:
         explicitBudget ?? (!fullResults ? client.settings.ranker.maxOutputTokens : undefined),
       freshness,
@@ -508,7 +516,7 @@ export async function dispatchFanoutToolCall(
     const format = parseFormatToolArg(args.format);
     const doc = await client.webFetch(args.url, {
       focusQuery,
-      maxOutputTokens: explicitBudget,
+      maxOutputTokens: explicitBudget ?? (focusQuery ? Math.min(8000,client.settings.ranker.maxOutputTokens) : 8000),
       respectRobotsTxt,
       format,
       signal,

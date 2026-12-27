@@ -27,7 +27,7 @@ import {
 import {
   applyOrderedPageInvalidation,
   type CachedPageOriginMeta,
-  extractDocumentFromTransportResponse,
+  extractWithinBudget,
   extractMediaEssence,
   isAuthoritativePageRemovalStatus,
   maybeAutoIndexValidatedCachedPage,
@@ -1677,7 +1677,7 @@ export async function executeWebCrawl(
             }
 
             // Shared extraction & binary/archive/PDF validation (Ponytail Track B + Finding 14)
-            const extractedDoc = extractDocumentFromTransportResponse(
+            const extractedDoc = await extractWithinBudget(deadlineAt, options?.signal,
               res,
               item.url,
               finalUrl,
@@ -1693,7 +1693,7 @@ export async function executeWebCrawl(
             let nextLinks: string[] = [];
             const essence = extractMediaEssence(res.contentType);
             if (
-              item.depth < maxDepth &&
+              !extractedDoc.truncated && item.depth < maxDepth &&
               (essence === "" ||
                 essence === "text/html" ||
                 essence === "application/xhtml+xml") &&

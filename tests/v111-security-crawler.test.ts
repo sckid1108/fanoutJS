@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
+import { RedirectNotFollowedError } from "../src/index.js";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CRAWL_MAX_DEPTH,
@@ -24,7 +23,7 @@ import {
 } from "./helpers/test-fixtures.js";
 
 describe("v1.1.1 Network Security, Robots, Crawler & Media Regressions (Findings 4, 5, 6, 9, 10, 11, 14, 22 + Ponytail Track B)", () => {
-  it("Finding 4 (P1): enforces manual redirect validation in browser window contexts, rejects opaque redirects before contacting private targets, and validates the README TinyJS fanoutFetch snippet", async () => {
+  it("Finding 4 (P1): enforces manual redirect validation in browser window contexts, rejects opaque redirects before contacting private targets, and enforces redirect checks with injected fetch", async () => {
     const prevWindow = (globalThis as Record<string, unknown>).window;
     const seenRedirects: Array<{ url: string; redirectMode: RequestRedirect | undefined }> = [];
 
@@ -84,10 +83,10 @@ describe("v1.1.1 Network Security, Robots, Crawler & Media Regressions (Findings
         maxRedirects: 3,
       });
 
-      // 1. Opaque browser redirect MUST be rejected with SsrfBlockedError (and redirect: "manual" must be set)
+      // 1. Opaque browser redirect MUST be rejected with RedirectNotFollowedError (and redirect: "manual" must be set)
       await expect(
         browserTransport.request({ url: "https://public.example.org/opaque-bounce" })
-      ).rejects.toThrow(SsrfBlockedError);
+      ).rejects.toThrow(RedirectNotFollowedError);
       expect(seenRedirects[0]).toEqual({
         url: "https://public.example.org/opaque-bounce",
         redirectMode: "manual",
@@ -126,15 +125,7 @@ describe("v1.1.1 Network Security, Robots, Crawler & Media Regressions (Findings
       }
     }
 
-    // 5. Extract and test the actual README.md TinyJS `async fanoutFetch(req)` example for manual redirect SSRF blocking
-    const readme = readFileSync(resolve(process.cwd(), "README.md"), "utf8");
-    const startIdx = readme.indexOf("async fanoutFetch(req) {");
-    expect(startIdx).toBeGreaterThan(0);
-    const fenceEnd = readme.indexOf("```", startIdx);
-    const snippetSource = readme.slice(startIdx, fenceEnd);
-    const lastBrace = snippetSource.lastIndexOf("}");
-    const methodBlock = snippetSource.slice(0, lastBrace + 1);
-
+    // 5. Exercise the real backend transport with a standalone fetch implementation.
     const tinyVisited: string[] = [];
     const tinyStubFetch = async (url: string, init?: RequestInit): Promise<Response> => {
       expect(init?.redirect).toBe("manual");
@@ -148,14 +139,9 @@ describe("v1.1.1 Network Security, Robots, Crawler & Media Regressions (Findings
       return new Response("Should never reach loopback", { status: 200 });
     };
 
-    const buildTinyHandler = new Function(
-      "fetch",
-      `return ({ ${methodBlock} }).fanoutFetch;`
-    ) as (f: typeof tinyStubFetch) => (req: { url: string }) => Promise<unknown>;
-    const fanoutFetch = buildTinyHandler(tinyStubFetch);
-
+    const backend = new NativeFetchTransport(tinyStubFetch as typeof fetch);
     await expect(
-      fanoutFetch({ url: "https://public.example.org/tiny-bounce" })
+      backend.request({ url: "https://public.example.org/tiny-bounce" })
     ).rejects.toThrow(/Blocked outbound request to private or reserved/i);
     expect(tinyVisited).toEqual(["https://public.example.org/tiny-bounce"]);
   });

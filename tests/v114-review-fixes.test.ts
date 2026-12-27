@@ -104,7 +104,7 @@ function runNodeModuleScript(scriptSource: string): Promise<{
 
 describe("v1.1.4 Review & Repair Plan Regressions (G01–G18)", () => {
   it("G01 (P1): preserves newer successful index writes when an older HTTP 404/410/451 settles before or after in empty and seeded indexes while keeping newer-removal-wins", async () => {
-    expect(FANOUT_VERSION).toBe("1.1.6");
+    expect(FANOUT_VERSION).toBe("2.0.0");
 
     for (const removalStatus of [404, 410, 451] as const) {
       for (const seeded of [false, true] as const) {
@@ -1489,8 +1489,8 @@ describe("v1.1.4 Review & Repair Plan Regressions (G01–G18)", () => {
 
     for (const [qA, qB] of distinctPairs) {
       const before = providerCalls;
-      const resA = await client.webSearch(qA, { engines: "wikipedia", deepReadTopN: 0 });
-      const resB = await client.webSearch(qB, { engines: "wikipedia", deepReadTopN: 0 });
+      const resA = await client.webSearch(qA, { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 });
+      const resB = await client.webSearch(qB, { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 });
       expect(resA.fromCache).toBe(false);
       expect(resB.fromCache).toBe(false);
       expect(resB.results[0].title).toBe(`Answer for ${qB}`);
@@ -1500,14 +1500,14 @@ describe("v1.1.4 Review & Repair Plan Regressions (G01–G18)", () => {
     // Empty refresh on `price under €100` MUST NOT evict `price under $100`
     returnEmpty = true;
     await client.webSearch("price under €100", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
       forceFresh: true,
     });
     returnEmpty = false;
     const callsBeforeUsdCheck = providerCalls;
     const usdStillCached = await client.webSearch("price under $100", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(usdStillCached.fromCache).toBe(true);
@@ -1516,12 +1516,12 @@ describe("v1.1.4 Review & Repair Plan Regressions (G01–G18)", () => {
 
     // Positive control: genuine paraphrase sharing the exact same `$100` constraint STILL hits semantic cache!
     await client.webSearch("how to find monitors under $100", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     const callsBeforeParaphrase = providerCalls;
     const paraphraseHit = await client.webSearch("find monitors under $100", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(paraphraseHit.fromCache).toBe(true);

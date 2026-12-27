@@ -53,7 +53,7 @@ function createGate() {
 
 describe("v1.1.3 Review & Repair Plan Regressions (F01–F18)", () => {
   it("F01 (P1): prevents delayed cache hits (direct reads, deep reads, and crawl leaves) from overwriting newer indexed pages or resurrecting removed pages", async () => {
-    expect(FANOUT_VERSION).toBe("1.1.6");
+    expect(FANOUT_VERSION).toBe("2.0.0");
 
     for (const mode of ["direct", "deep_search", "crawl_leaf"] as const) {
       for (const newerAction of ["replace_200", "remove_doc", "remove_410"] as const) {
@@ -1438,7 +1438,7 @@ describe("v1.1.3 Review & Repair Plan Regressions (F01–F18)", () => {
     });
     await seeder.webFetch(pageUrl);
     await seeder.webSearch("how to build distributed systems", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     const callsAfterSeed = calls.length;
@@ -1469,7 +1469,7 @@ describe("v1.1.3 Review & Repair Plan Regressions (F01–F18)", () => {
     abortOnGet = exactAc;
     await expect(
       readerClient.webSearch("how to build distributed systems", {
-        engines: "wikipedia",
+        allowParaphraseCache: true, engines: "wikipedia",
         deepReadTopN: 0,
         signal: exactAc.signal,
       })
@@ -1500,7 +1500,7 @@ describe("v1.1.3 Review & Repair Plan Regressions (F01–F18)", () => {
     });
     await expect(
       semanticClient.webSearch("build distributed systems", {
-        engines: "wikipedia",
+        allowParaphraseCache: true, engines: "wikipedia",
         deepReadTopN: 0,
         signal: semanticAc.signal,
       })

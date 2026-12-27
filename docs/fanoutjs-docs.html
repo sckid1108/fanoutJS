@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>fanoutJS (@argon/fanout-js v1.1.6) — Architecture, Code Analysis &amp; Technical Reference</title>
+  <title>fanoutJS (@argon/fanout-js v2.0.0) — Architecture, Code Analysis &amp; Technical Reference</title>
   <link rel="icon" type="image/png" href="./assets/fanoutjs-icon.png" />
   <style>
     :root {
@@ -859,7 +859,7 @@
         <img src="./assets/fanoutjs-icon.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;object-fit:cover" />
       </span>
       <span class="brand-title">fanoutJS Technical Reference</span>
-      <span class="version-pill">@argon/fanout-js v1.1.6</span>
+      <span class="version-pill">@argon/fanout-js v2.0.0</span>
     </div>
 
     <div class="topbar-controls">
@@ -931,7 +931,7 @@
       <section id="introduction" data-searchable>
         <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;margin-bottom:0.85rem">
           <img
-            src="./assets/fanoutjs-logo.png"
+            src="./assets/fanoutjs-icon.png"
             alt="fanoutJS Logo"
             width="148"
             height="148"
@@ -940,7 +940,7 @@
           <div style="flex:1;min-width:260px">
             <h1 style="margin-top:0">fanoutJS Library Documentation</h1>
             <p style="margin-bottom:0">
-              <code>fanoutJS</code> (<code>@argon/fanout-js</code> v1.1.6) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
+              <code>fanoutJS</code> (<code>@argon/fanout-js</code> v2.0.0) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
             </p>
           </div>
         </div>
@@ -949,7 +949,7 @@
         </p>
 
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 1.1.6</span>
+          <span class="meta-item"><strong>Version:</strong> 2.0.0</span>
           <span class="meta-item"><strong>Search Providers:</strong> 60 keyless plus optional adapters</span>
           <span class="meta-item"><strong>Core Source:</strong> 30 TS modules</span>
           <span class="meta-item"><strong>MV3 Extension:</strong> 6 files</span>
@@ -1007,7 +1007,7 @@
 
           <div class="diagram-stage">
             <svg id="archSvg" class="arch-svg" viewBox="0 0 1140 810" role="img" aria-labelledby="archSvgTitle archSvgDesc" xmlns="http://www.w3.org/2000/svg">
-              <title id="archSvgTitle">fanoutJS v1.1.6 5-Tier System Architecture Block Diagram</title>
+              <title id="archSvgTitle">fanoutJS v2.0.0 5-Tier System Architecture Block Diagram</title>
               <desc id="archSvgDesc">Layered block diagram showing Caller Surfaces, Orchestration &amp; Config, Security Perimeter &amp; Causal Cache, Search/Reader/Crawler/Index Engines, and 5-Format Budgeted Exporters.</desc>
               <defs>
                 <marker id="arrowHead" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
@@ -1033,7 +1033,7 @@
 
               <rect x="688" y="48" width="202" height="68" rx="9" class="svg-box-accent"></rect>
               <text x="789" y="74" text-anchor="middle" class="svg-title">MV3 Browser Extension</text>
-              <text x="789" y="96" text-anchor="middle" class="svg-sub">Side Panel + Offscreen DOM</text>
+              <text x="789" y="96" text-anchor="middle" class="svg-sub">Side Panel + Native DOM</text>
 
               <rect x="906" y="48" width="202" height="68" rx="9" class="svg-box-accent"></rect>
               <text x="1007" y="74" text-anchor="middle" class="svg-title">TinyJS Desktop Bridge</text>
@@ -1486,7 +1486,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
               <tr data-searchable><td><code>src/types.ts</code></td><td>Type Contracts</td><td>All TypeScript interfaces across 68 <code>EngineId</code>s, search, reader, bounded crawler, local index, diagnostics, and caches.</td></tr>
               <tr data-searchable><td><code>src/config/settings.ts</code></td><td>Configuration</td><td><code>ENGINE_PRESETS</code>, strict <code>parseSettingsYaml</code>, <code>validateFanoutSettings</code> numeric/integer range guards.</td></tr>
               <tr data-searchable><td><code>src/transport/fetch-transport.ts</code></td><td>Transport</td><td><code>NativeFetchTransport</code> Node connection-pinned DNS/IP adapter, manual redirect loop, opaque-redirect guard, streaming byte cap.</td></tr>
-              <tr data-searchable><td><code>src/transport/extension-bridge.ts</code></td><td>Transport</td><td><code>ExtensionBridgeTransport</code> forwarding requests over Chrome MV3 runtime messaging.</td></tr>
+              <tr data-searchable><td><code>src/transport/extension-bridge.ts</code></td><td>Transport</td><td><code>ExtensionBridgeTransport</code> (compatibility only) forwarding requests over Chrome MV3 runtime messaging.</td></tr>
               <tr data-searchable><td><code>src/security/ssrf-guard.ts</code></td><td>Security</td><td><code>SsrfBlockedError</code>, IPv4/IPv6 CIDR &amp; mapped-address classifier, <code>resolveAndValidateConnectAddress</code>.</td></tr>
               <tr data-searchable><td><code>src/security/robots-txt.ts</code></td><td>Security</td><td><code>RobotsBlockedError</code>, UTF-8 <code>normalizeRobotsPathEncoding</code>, fail-closed RFC 9309 <code>RobotsTxtPolicy</code>.</td></tr>
               <tr data-searchable><td><code>src/engines/engine-registry.ts</code></td><td>Search Fan-Out</td><td><code>EngineRegistry</code>, strict preset/category resolver, circuit breakers, partial-failure warnings, custom adapter nonces.</td></tr>
@@ -1511,7 +1511,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
               <tr data-searchable><td><code>src/diagnostics/engine-checker.ts</code></td><td>Diagnostics</td><td><code>executeCheckEngines</code> classifying <code>healthy</code>, <code>degraded</code>, <code>empty</code>, <code>blocked</code>, and <code>error</code> providers.</td></tr>
               <tr data-searchable><td><code>src/tools/llm-tools.ts</code></td><td>Agent Tools</td><td>8 OpenAI/WebLLM tool schemas (<code>FANOUT_LLM_TOOLS</code>) + <code>AbortSignal</code>-aware <code>dispatchFanoutToolCall</code>.</td></tr>
               <tr data-searchable><td><code>src/cli/fanout-mcp.ts</code></td><td>MCP &amp; CLI</td><td>Version-negotiated, bounded, backpressure-aware, cancellable <code>stdio</code> MCP server + <code>--check-config</code> / <code>--check-engines</code>.</td></tr>
-              <tr data-searchable><td><code>extension/*</code> (6 files)</td><td>MV3 Extension</td><td>Unpacked Manifest V3 service worker, offscreen parser, and tab-isolated Search/Reader UI clearing stale exports on error.</td></tr>
+              <tr data-searchable><td><code>extension/*</code></td><td>MV3 Extension</td><td>Unpacked Manifest V3 service worker, native DOM, and tab-isolated Search/Reader UI clearing stale exports on error.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1528,7 +1528,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
             <thead>
               <tr>
                 <th>Dimension</th>
-                <th>fanoutJS (<code>@argon/fanout-js</code> v1.1.6)</th>
+                <th>fanoutJS (<code>@argon/fanout-js</code> v2.0.0)</th>
                 <th>SearXNG</th>
                 <th>RustXNG</th>
               </tr>
@@ -1647,7 +1647,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
         </div>
 
         <footer>
-          <span><code>@argon/fanout-js</code> v1.1.6 · <a href="https://github.com/sckid1108/fanoutJS" target="_blank" rel="noopener noreferrer">github.com/sckid1108/fanoutJS</a> · MIT License</span>
+          <span><code>@argon/fanout-js</code> v2.0.0 · <a href="https://github.com/sckid1108/fanoutJS" target="_blank" rel="noopener noreferrer">github.com/sckid1108/fanoutJS</a> · MIT License</span>
           <span>Companion Docs: <code>docs/fanoutjs-llm.md</code> · <a href="../COMPARISON.md"><code>COMPARISON.md</code></a> · <a href="https://www.buymeacoffee.com/tenuvahdesigns" target="_blank" rel="noopener noreferrer">Sponsor on Buy Me a Coffee (@tenuvahdesigns)</a></span>
         </footer>
       </section>
@@ -1731,7 +1731,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
     SDK["TypeScript SDK (FanoutClient)"]
     LLM["FANOUT_LLM_TOOLS (8 OpenAI/WebLLM Tools)"]
     MCP["fanout-mcp (Bounded Cancellable stdio Server)"]
-    MV3["Unpacked MV3 Extension (Side Panel + Offscreen)"]
+    MV3["Unpacked MV3 Extension (Side Panel + Native DOM)"]
     TINY["TinyJS Desktop Bridge (WebView2 + txiki.js IPC)"]
   end
   subgraph Tier2["Tier 2: Orchestration, Strict Config & Pre-Flight Diagnostics"]

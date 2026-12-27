@@ -11,7 +11,7 @@ const account = { key: "fixture-secret-not-a-real-key", monthlyLimit: 1 };
 function fake(reply: (r: TransportRequest) => unknown) {
   const requests: TransportRequest[] = [];
   const transport: FetchTransport = {
-    name: "test", async request(r) {
+    name: "test", supportsRedirectHooks: true, async request(r) {
       requests.push(r);
       const text = JSON.stringify(reply(r));
       return {

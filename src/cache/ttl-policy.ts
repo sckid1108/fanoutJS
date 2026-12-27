@@ -5,7 +5,7 @@ const LIVE_VOLATILITY_RE =
   /\b(today|tonight|now|live|breaking|score|scores|weather|forecast|price|stock|btc|eth|crypto|traffic|outage|status)\b/i;
 
 const CURRENT_VOLATILITY_RE =
-  /\b(latest|recent|new|current|update|updates|release|changelog|news|this week|this month|2025|2026|2027)\b/i;
+  /\b(latest|recent|new|current|update|updates|release|changelog|news|this week|this month|20\d\d)\b/i;
 
 const DIRECTIONAL_OPERATORS = new Set([
   "to",
@@ -361,7 +361,7 @@ export function classifyQueryVolatility(
   if (CURRENT_VOLATILITY_RE.test(query)) {
     return { volatility: "current", ttlSeconds: settings.cache.ttlCurrentSeconds };
   }
-  return { volatility: "evergreen", ttlSeconds: settings.cache.ttlEvergreenSeconds };
+  return { volatility: "current", ttlSeconds: settings.cache.ttlCurrentSeconds };
 }
 
 function isPhraseOrFieldConstraintToken(token: string): boolean {

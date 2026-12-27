@@ -15,23 +15,8 @@ search:
     - csv
     - rss
 
-  # Static agent list. The matching default enables adaptive routing and backup providers.
-  # Set an explicit custom list to restrict which services receive a query.
-  engines:
-    - wikipedia
-    - wikidata
-    - duckduckgo
-    - duckduckgo_extra
-    - marginalia
-    - mojeek
-    - brave
-    - hackernews
-    - stackoverflow
-    - reddit
-    - github
-    - mdn
-    - arxiv
-    - openalex
+  # To restrict recipients, set search.engines to an explicit list.
+  adaptive: true
 
 reader:
   timeout_ms: 10000

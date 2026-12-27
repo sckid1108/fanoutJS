@@ -175,7 +175,21 @@ function isSearchCacheMutationSuperseded(
   return false;
 }
 
-export const FANOUT_VERSION = "1.1.6";
+export const FANOUT_VERSION = "2.0.0";
+import { assertBoundedInt, MAX_READER_BYTES } from "./config/settings.js";
+import { HttpError } from "./errors.js";
+export { FanoutError, HttpError, RedirectNotFollowedError } from "./errors.js";
+function validateOptions(opts: WebSearchOptions | WebFetchOptions | undefined) {
+  if (!opts) return;
+  for (const [key, min, max] of [
+    ["timeoutMs", 1, MAX_TIMEOUT_MS], ["maxResults", 0, 500], ["maxPerEngine", 1, 500],
+    ["deepReadTopN", 0, 50], ["maxOutputTokens", 1, 2_000_000],
+    ["maxBytes", 1, MAX_READER_BYTES], ["charThreshold", 0, 1_000_000]
+  ] as const) {
+    const v = (opts as WebSearchOptions & WebFetchOptions)[key];
+    if (v !== undefined) assertBoundedInt(v, key, min, max);
+  }
+}
 
 export * from "./types.js";
 export type {
@@ -274,12 +288,17 @@ export interface FanoutClientConfig {
   cache?: CacheStore;
   /** Optional namespace isolating shared cache entries across distinct client deployments */
   cacheNamespace?: string;
-  settings?: Partial<FanoutSettings>;
+  settings?: Omit<Partial<FanoutSettings>, "reader" | "ranker" | "cache"> & {
+    reader?: Partial<FanoutSettings["reader"]>;
+    ranker?: Partial<FanoutSettings["ranker"]>;
+    cache?: Partial<FanoutSettings["cache"]>;
+  };
   settingsYaml?: string;
   extraEngines?: EngineDefinition[];
   providers?: ProviderOptions;
   /** Share one registry across related clients to preserve provider cooldowns. */
   registry?: EngineRegistry;
+  robotsPolicy?: RobotsTxtPolicy;
   /** Paraphrase token Jaccard threshold for semantic cache hits (default: 0.8) */
   semanticCacheThreshold?: number;
   /** Explicit allowlist of private/LAN hostnames permitted when `blockPrivateNetworks` is true */
@@ -354,6 +373,9 @@ export class FanoutClient {
       ...config?.settings,
       defaultPreset: resolvedPreset,
       engines: resolvedEngines,
+      allowedEngines: config?.settings?.engines !== undefined ? [...resolvedEngines] :
+        baseSettings.allowedEngines ? [...baseSettings.allowedEngines] :
+        config?.settings?.allowedEngines ? [...config.settings.allowedEngines] : undefined,
       formats: resolvedFormats,
       reader: { ...baseSettings.reader, ...config?.settings?.reader },
       ranker: { ...baseSettings.ranker, ...config?.settings?.ranker },
@@ -372,7 +394,7 @@ export class FanoutClient {
     this.dom = config?.dom ?? new IsomorphicDomParser();
     this.cache = config?.cache ?? new MemoryCacheStore();
     this.localIndex = config?.localIndex ?? new LocalDocumentIndex();
-    this.robotsPolicy = new RobotsTxtPolicy();
+    this.robotsPolicy = config?.robotsPolicy ?? new RobotsTxtPolicy();
     this.semanticCacheThreshold = config?.semanticCacheThreshold ?? 0.8;
     this.cacheNamespace = (config?.cacheNamespace ?? "").trim();
     this.autoIndexFetchedPages = Boolean(config?.autoIndexFetchedPages);
@@ -385,6 +407,20 @@ export class FanoutClient {
   static async create(config?: FanoutClientConfig): Promise<FanoutClient> {
     const dom = config?.dom ?? (await IsomorphicDomParser.create());
     return new FanoutClient({ ...config, dom });
+  }
+
+  /** Bind a request-scoped transport while retaining the same trust boundary, counters and storage. */
+  withTransport(transport: FetchTransport): FanoutClient {
+    const scoped = new FanoutClient({
+      registry: this.registry, robotsPolicy: this.robotsPolicy, transport, dom: this.dom, cache: this.cache, localIndex: this.localIndex,
+      autoIndexFetchedPages: this.autoIndexFetchedPages, cacheNamespace: this.cacheNamespace,
+      allowedHosts: this.allowedHosts, dnsLookup: this.dnsLookup, semanticCacheThreshold: this.semanticCacheThreshold
+    });
+    scoped.settings = { ...this.settings, engines: [...this.settings.engines], ranker: {...this.settings.ranker},
+      reader: {...this.settings.reader}, cache: {...this.settings.cache}, formats: [...this.settings.formats],
+      allowedEngines: this.settings.allowedEngines?.slice() };
+    scoped.stats = this.stats;
+    return scoped;
   }
 
   private getSsrfOptions(allowPrivateNetworks?: boolean): SsrfValidationOptions {
@@ -405,6 +441,7 @@ export class FanoutClient {
    * to extract clean Markdown (or HTML/JSON/CSV/RSS), enforcing SSRF and optional `robots.txt` policies.
    */
   async webFetch(url: string, options?: WebFetchOptions): Promise<FetchedDocument> {
+    validateOptions(options);
     if (options?.signal?.aborted) {
       throw options.signal.reason instanceof Error
         ? options.signal.reason
@@ -528,6 +565,7 @@ export class FanoutClient {
     }
 
     const t0 = Date.now();
+    validateOptions(options);
     assertValidLanguageOption(options?.language);
     const selected = this.registry.resolveEngines(this.settings, options);
     const plan = planSearch(trimmedQuery, this.settings, options, this.registry);
@@ -536,7 +574,7 @@ export class FanoutClient {
 
     const format: ExportFormat = options?.format ?? "markdown";
     const maxResults = options?.maxResults ?? this.settings.maxResults;
-    const maxPerEngine = options?.maxPerEngine ?? Math.min(10, Math.max(plan ? 8 : 1, maxResults));
+    const maxPerEngine = options?.maxPerEngine ?? Math.min(10, Math.max(plan || options?.verifyPreview ? 8 : 1, maxResults));
     const timeoutMs = options?.timeoutMs ?? this.settings.timeoutMs;
     const deepReadCount = plan?.image ? 0 :
       options?.deepReadTopN !== undefined
@@ -557,7 +595,7 @@ export class FanoutClient {
     const includeLocalIndex = Boolean(options?.includeLocalIndex);
 
     const normalizedQuery = normalizeQueryKey(trimmedQuery);
-    const querySigTokens = extractQuerySignatureTokens(trimmedQuery);
+    const querySigTokens = options?.allowParaphraseCache === true ? extractQuerySignatureTokens(trimmedQuery) : [];
     const { volatility, ttlSeconds } = classifyQueryVolatility(
       trimmedQuery,
       this.settings,
@@ -585,7 +623,7 @@ export class FanoutClient {
       : "loc=0";
 
     const imageSearch = enginesToRun.some(id => this.registry.getDefinition(id)?.categories.includes("images"));
-    const allowSimilar = options?.allowParaphraseCache ?? !imageSearch;
+    const allowSimilar = options?.allowParaphraseCache === true;
     const sortedEngines = [...enginesToRun].sort();
     const engineDefsScope = sortedEngines
       .map((id) => this.registry.getEngineCacheSignature(id))
@@ -595,6 +633,8 @@ export class FanoutClient {
     const nsToken = encodeCacheNamespaceToken(this.cacheNamespace);
     const optionsScopeKey = [
       ...(nsToken ? [nsToken] : []),
+      options?.verifyPreview ? "verified" : "standard",
+      allowSimilar ? "v2-similar" : "v2-exact",
       sortedEngines.join(","),
       ...(plan ? ["adaptive-v1:"+plan.primary.join(",")] : []),
       `lang=${langScope}`,
@@ -822,7 +862,7 @@ export class FanoutClient {
             query: trimmedQuery,
             normalizedQuery,
             volatility,
-            ttlSeconds,
+            ttlSeconds: Math.min(ttlSeconds, prep.cachedMatch.payload.ttlSeconds),
             fromCache: true,
             cacheMatchType: prep.cachedMatch.matchType,
             elapsedMs: prep.cachedMatch.hitAt - t0,
@@ -856,101 +896,27 @@ export class FanoutClient {
           : new Error("Search aborted");
       }
 
-      const engineWeights: Partial<Record<EngineId, number>> = {};
-      for (const id of enginesToRun) {
-        const def = this.registry.getDefinition(id);
-        if (def) engineWeights[id] = def.weight;
-      }
-
-      const fused = fuseResultsWithRrf(rawHits, {
-        k: this.settings.rrfK,
-        consensusBonus: this.settings.consensusBonus,
-        engineWeights,
-        // Apply the output limit only after text scoring the bounded engine results.
-      });
-
-      const relevance = new Map<string,number>();
-      if (plan) for (const hit of rawHits) {
-        const key = hit.mediaUrl || hit.thumbnailUrl || canonicalizeUrl(hit.url);
-        relevance.set(key, Math.max(relevance.get(key) ?? 0, plan.score(hit)));
-      }
-
-      const pendingLocalExcerpts = new WeakMap<FusedSearchHit, string>();
-
-      for (const hit of fused) {
-        hit.excerptSource = "web_snippet";
-      }
-
-      if (includeLocalIndex && this.localIndex.size > 0) {
-        const localRes = this.localIndex.search(trimmedQuery, {
-          maxResults: Math.max(1, maxResults),
-          fullResults,
-        });
-        for (let idx = 0; idx < localRes.results.length; idx++) {
-          const lh = localRes.results[idx];
-          const localRrf = 1.15 / (this.settings.rrfK + idx + 1);
-          const existing = fused.find((h) => h.canonicalUrl === lh.canonicalUrl);
-          if (existing) {
-            if (!existing.engines.includes("local_index")) {
-              existing.engines.push("local_index");
-            }
-            existing.engineRanks.local_index = idx + 1;
-            existing.rrfScore = Number(
-              (existing.rrfScore + localRrf + this.settings.consensusBonus).toFixed(6)
-            );
-            // Defer offline excerpt attachment on hybrid web+local hits until live deep-read
-            // outcome is known so withdrawn (404/410/451) pages never emit stale offline text (G09).
-            if (lh.compressedExcerpt) {
-              pendingLocalExcerpts.set(existing, lh.compressedExcerpt);
-            }
-          } else {
-            const storedDoc = this.localIndex.getDocument(lh.id);
-            fused.push({
-              url: lh.url,
-              canonicalUrl: lh.canonicalUrl,
-              title: lh.title,
-              snippet: lh.excerpt,
-              rrfScore: Number(localRrf.toFixed(6)),
-              bm25Score: lh.score,
-              combinedScore: 0,
-              engines: ["local_index"],
-              engineRanks: { local_index: idx + 1 },
-              categories: ["general"],
-              compressedExcerpt: lh.compressedExcerpt,
-              fetchedMarkdown: storedDoc?.markdown,
-              excerptSource: "local_index",
-            });
-          }
-        }
-      }
-
-      // Stage 3: Hybrid Snippet BM25 Boost + Optional Deep Full-Page Read & Sentence Compression
-      const snippetTexts = fused.map((r) => `${r.title}. ${r.snippet}`);
-      const bm25Scores = scoreTextsWithBm25(snippetTexts, trimmedQuery, {
-        k1: this.settings.ranker.bm25K1,
-        b: this.settings.ranker.bm25B,
-      });
-      const maxBm25 = Math.max(1, ...bm25Scores);
-
-      for (let i = 0; i < fused.length; i++) {
-        const normBm25 = bm25Scores[i] / maxBm25;
-        fused[i].bm25Score = Number(bm25Scores[i].toFixed(4));
-        const key = fused[i].mediaUrl || fused[i].thumbnailUrl || fused[i].canonicalUrl;
-        const boost = (relevance.get(key) ?? 0) * 0.024;
-        fused[i].combinedScore = Number((fused[i].rrfScore + normBm25 * 0.025 + boost).toFixed(6));
-      }
-      fused.sort((a, b) => b.combinedScore - a.combinedScore);
-      const topResults = maxResults > 0 ? fused.slice(0, maxResults) : [];
+      this.lastSearch = {
+        primary: [...(plan?.primary ?? selected)], backup: [...(plan?.backup ?? [])],
+        attempted: outcomes.filter(o => !o.skippedReason || o.skippedReason === "stopped").map(o => o.engine),
+        successful: outcomes.filter(o => o.ok).map(o => o.engine)
+      };
+      const ranked = this.rankCandidates(rawHits, enginesToRun, plan, trimmedQuery, maxResults, includeLocalIndex, fullResults);
+      const { pendingLocalExcerpts, fused } = ranked;
+      const topResults = options?.verifyPreview ? await this.checkPreviews(fused, maxResults, options) : ranked.topResults;
+      if (topResults.length < ranked.topResults.length) warnings.push("Unavailable previews were omitted.");
+      assertSearchNotAborted();
 
       let deepReadRawTokens = 0;
       let deepReadFailed = false;
+      let deniedRead = false;
       let deepReadTruncated = false;
       let deepReadSuperseded = false;
       const deepReadDeps: SearchDeepReadDependency[] = [];
 
       const deepReadTargetSet = new Set<FusedSearchHit>();
 
-      if (deepReadCount > 0 && topResults.length > 0) {
+      if (deepReadCount > 0 && topResults.length > 0 && !rawHits.every(h => plan && plan.score(h) < 1)) {
         const targets = topResults
           .filter((hit) => !hit.fetchedMarkdown && Boolean(normalizeHttpUrl(hit.url)))
           .slice(0, Math.min(deepReadCount, topResults.length));
@@ -1050,7 +1016,7 @@ export class FanoutClient {
                 fetchErr instanceof UnsupportedMediaTypeError ||
                 fetchErr instanceof SsrfBlockedError ||
                 (fetchErr instanceof RobotsBlockedError && !fetchErr.temporaryOutage);
-              const isHttpRemoval = /^HTTP (?:404|410|451)\b/i.test(errMsg);
+              const isHttpRemoval = fetchErr instanceof HttpError && [404, 410, 451].includes(fetchErr.status);
 
               if (isHttpRemoval || isPolicyOrMediaRemoval) {
                 // Authoritative removal (`G09`): keep offline index intact, exclude withdrawn offline text
@@ -1073,7 +1039,8 @@ export class FanoutClient {
                 // label any offline fallback explicitly and emit a retrieval warning.
                 hit.liveFetchStatus = "unavailable";
                 hit.liveFetchError = errMsg;
-                deepReadFailed = true;
+                if (fetchErr instanceof HttpError && [401,403].includes(fetchErr.status) && !pendingLocalExcerpts.has(hit)) deniedRead = true;
+                else deepReadFailed = true;
                 const savedOffline = pendingLocalExcerpts.get(hit);
                 if (savedOffline) {
                   hit.excerptSource = "local_index_fallback";
@@ -1124,7 +1091,7 @@ export class FanoutClient {
         query: trimmedQuery,
         normalizedQuery,
         volatility,
-        ttlSeconds,
+        ttlSeconds: deniedRead ? Math.min(ttlSeconds, 300) : ttlSeconds,
         fromCache: false,
         maxOutputTokens: effectiveTokenBudget,
         enginesUsed: plan ? enginesToRun.filter(id => outcomes.some(o=>o.engine===id)) : enginesToRun,
@@ -1151,12 +1118,13 @@ export class FanoutClient {
         !allEnginesReported ||
         outcomes.some(
           (o) =>
-            (!o.ok && o.skippedReason !== "safe_search_unsupported") ||
+            (!o.ok && o.skippedReason !== "safe_search_unsupported" && o.stopReason !== "satisfied") ||
             Boolean(o.partialFailure)
         );
       if (
         this.settings.cache.enabled &&
         orderTicket &&
+        !options?.verifyPreview &&
         !hadTransientEngineFailure &&
         !deepReadFailed &&
         !deepReadTruncated &&
@@ -1234,7 +1202,7 @@ export class FanoutClient {
                 tokens: querySigTokens,
                 value: payloadToStore,
                 createdAt: now,
-                expiresAt: now + maxAgeMs,
+                expiresAt: now + (deniedRead ? Math.min(maxAgeMs, 300_000) : maxAgeMs),
                 hits: 0,
                 writeSeq: requestSeq,
               });
@@ -1268,7 +1236,7 @@ export class FanoutClient {
             });
             try {
               await deleteCacheEntryIfAtMostSeq(this.cache, exactCacheKey, requestSeq);
-              const candidateKeys = await this.cache.listKeys(scopePrefix);
+              const candidateKeys = allowSimilar ? await this.cache.listKeys(scopePrefix) : [];
               for (const key of candidateKeys) {
                 if ((orderTicket.domain.latestKeySeq.get(key) ?? 0) > requestSeq) {
                   continue;
@@ -1304,6 +1272,115 @@ export class FanoutClient {
    * Formats the output in the requested `format` and measures token counts & savings
    * directly against the `formattedOutput` string returned to the caller / LLM tool.
    */
+  private rankCandidates(
+    rawHits: import("./types.js").RawEngineHit[], enginesToRun: EngineId[],
+    plan: ReturnType<typeof planSearch>, trimmedQuery: string, maxResults: number, includeLocalIndex: boolean, fullResults: boolean
+  ) {
+      const engineWeights: Partial<Record<EngineId, number>> = Object.create(null);
+      for (const id of enginesToRun) {
+        const def = this.registry.getDefinition(id);
+        if (def) engineWeights[id] = def.weight;
+      }
+
+      const fused = fuseResultsWithRrf(rawHits, {
+        k: this.settings.rrfK,
+        consensusBonus: this.settings.consensusBonus,
+        engineWeights,
+        // Apply the output limit only after text scoring the bounded engine results.
+      });
+
+      const relevance = new Map<string,number>();
+      if (plan) for (const hit of rawHits) {
+        const key = hit.mediaUrl || hit.thumbnailUrl || canonicalizeUrl(hit.url);
+        relevance.set(key, Math.max(relevance.get(key) ?? 0, plan.score(hit)));
+      }
+
+      const pendingLocalExcerpts = new WeakMap<FusedSearchHit, string>();
+
+      for (const hit of fused) {
+        hit.excerptSource = "web_snippet";
+      }
+
+      if (includeLocalIndex && this.localIndex.size > 0) {
+        const localRes = this.localIndex.search(trimmedQuery, {
+          maxResults: Math.max(1, maxResults),
+          fullResults,
+        });
+        for (let idx = 0; idx < localRes.results.length; idx++) {
+          const lh = localRes.results[idx];
+          const localRrf = 1.15 / (this.settings.rrfK + idx + 1);
+          const existing = fused.find((h) => h.canonicalUrl === lh.canonicalUrl);
+          if (existing) {
+            if (!existing.engines.includes("local_index")) {
+              existing.engines.push("local_index");
+            }
+            existing.engineRanks.local_index = idx + 1;
+            existing.rrfScore = Number(
+              (existing.rrfScore + localRrf + this.settings.consensusBonus).toFixed(6)
+            );
+            // Defer offline excerpt attachment on hybrid web+local hits until live deep-read
+            // outcome is known so withdrawn (404/410/451) pages never emit stale offline text (G09).
+            if (lh.compressedExcerpt) {
+              pendingLocalExcerpts.set(existing, lh.compressedExcerpt);
+            }
+          } else {
+            const storedDoc = this.localIndex.getDocument(lh.id);
+            fused.push({
+              url: lh.url,
+              canonicalUrl: lh.canonicalUrl,
+              title: lh.title,
+              snippet: lh.excerpt,
+              rrfScore: Number(localRrf.toFixed(6)),
+              bm25Score: lh.score,
+              combinedScore: 0,
+              engines: ["local_index"],
+              engineRanks: { local_index: idx + 1 },
+              categories: ["general"],
+              compressedExcerpt: lh.compressedExcerpt,
+              fetchedMarkdown: storedDoc?.markdown,
+              excerptSource: "local_index",
+            });
+          }
+        }
+      }
+
+      // Stage 3: Hybrid Snippet BM25 Boost + Optional Deep Full-Page Read & Sentence Compression
+      const snippetTexts = fused.map((r) => `${r.title}. ${r.snippet}`);
+      const bm25Scores = scoreTextsWithBm25(snippetTexts, trimmedQuery, {
+        k1: this.settings.ranker.bm25K1,
+        b: this.settings.ranker.bm25B,
+      });
+      const maxBm25 = Math.max(1, ...bm25Scores);
+
+      for (let i = 0; i < fused.length; i++) {
+        const normBm25 = bm25Scores[i] / maxBm25;
+        fused[i].bm25Score = Number(bm25Scores[i].toFixed(4));
+        const key = fused[i].mediaUrl || fused[i].thumbnailUrl || fused[i].canonicalUrl;
+        const quality = relevance.get(key);
+        if (quality !== undefined) fused[i].confidence = quality < 1 ? "partial" : "strong";
+        const boost = (quality ?? 0) * 0.024;
+        fused[i].combinedScore = Number((fused[i].rrfScore + normBm25 * 0.025 + boost).toFixed(6));
+      }
+      fused.sort((a, b) => b.combinedScore - a.combinedScore);
+      const topResults = maxResults > 0 ? fused.slice(0, maxResults) : [];
+
+      return { topResults, pendingLocalExcerpts, fused };
+  }
+
+  private async checkPreviews(candidates: FusedSearchHit[], max: number, options: WebSearchOptions) {
+    const valid: FusedSearchHit[] = [];
+    for (const item of candidates.slice(0, Math.max(12, max * 3))) {
+      if (valid.length >= max) break;
+      options.signal?.throwIfAborted();
+      const url = item.thumbnailUrl || item.mediaUrl;
+      if (!url || !item.categories.includes("images")) { valid.push(item); continue; }
+      try {
+        if (await options.verifyPreview!(url, options.signal)) valid.push(item);
+      } catch { options.signal?.throwIfAborted(); }
+    }
+    return valid;
+  }
+
   private finalizeSearchResponse(
     base: Omit<WebSearchResponse, "format" | "formattedOutput">,
     format: ExportFormat,
@@ -1328,7 +1405,10 @@ export class FanoutClient {
     };
   }
 
+  private lastSearch?: { primary: EngineId[]; backup: EngineId[]; attempted: EngineId[]; successful: EngineId[] };
   getStatus(): {
+    adaptive: boolean;
+    lastSearch?: FanoutClient["lastSearch"];
     transport: string;
     defaultPreset: string;
     configuredEngines: EngineId[];
@@ -1339,6 +1419,8 @@ export class FanoutClient {
     savings: SavingsMetrics;
   } {
     return {
+      adaptive: this.settings.adaptive !== false && !this.settings.allowedEngines,
+      lastSearch: this.lastSearch ? JSON.parse(JSON.stringify(this.lastSearch)) : undefined,
       transport: this.transport.name,
       defaultPreset: this.settings.defaultPreset,
       configuredEngines: [...this.settings.engines],

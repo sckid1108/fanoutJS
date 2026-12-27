@@ -1,7 +1,7 @@
 # Technical Comparison: `fanoutJS` vs. SearXNG vs. RustXNG
 
 <p align="center">
-  <img src="./docs/assets/fanoutjs-logo.png" alt="fanoutJS Logo" width="180" />
+  <img src="./docs/assets/fanoutjs-icon.png" alt="fanoutJS Logo" width="180" />
 </p>
 
 This document compares **[`fanoutJS` (`@argon/fanout-js`)](https://github.com/sckid1108/fanoutJS)**, **[SearXNG](https://github.com/searxng/searxng)**, and **[RustXNG](https://github.com/RustXNG/RustXNG)** across architecture, runtime footprint, retrieval & extraction pipelines, security models, licensing, and ideal deployment scenarios.
@@ -40,7 +40,7 @@ flowchart LR
 
 ## 2. Side-by-Side Feature & Engineering Matrix
 
-| Dimension | `fanoutJS` (`@argon/fanout-js` v1.1.6) | SearXNG | RustXNG |
+| Dimension | `fanoutJS` (`@argon/fanout-js` v2.0.0) | SearXNG | RustXNG |
 | :--- | :--- | :--- | :--- |
 | **Repository** | [sckid1108/fanoutJS](https://github.com/sckid1108/fanoutJS) | [searxng/searxng](https://github.com/searxng/searxng) | [RustXNG/RustXNG](https://github.com/RustXNG/RustXNG) |
 | **Primary Language** | Pure TypeScript (ESM, 4 runtime npm packages) | Python 3 + Jinja2 + Valkey/Redis | Rust (`Tokio` async runtime) |

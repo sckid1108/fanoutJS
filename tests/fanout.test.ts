@@ -408,14 +408,14 @@ describe("Search cache option scoping, directional paraphrase guards & quota res
     const client = new FanoutClient({ transport, dom, semanticCacheThreshold: 0.75 });
 
     await client.webSearch("Convert Celsius to Fahrenheit", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(calls).toHaveLength(1);
 
     // Opposite direction MUST NOT hit cache
     const reversed = await client.webSearch("convert Fahrenheit to Celsius", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(reversed.fromCache).toBe(false);
@@ -423,13 +423,13 @@ describe("Search cache option scoping, directional paraphrase guards & quota res
 
     // Genuine paraphrase with same version 5.8 hits semantic cache
     await client.webSearch("TypeScript 5.8 new features", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(calls).toHaveLength(3);
 
     const paraphrase = await client.webSearch("what are the new features in TypeScript 5.8?", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(paraphrase.fromCache).toBe(true);
@@ -438,7 +438,7 @@ describe("Search cache option scoping, directional paraphrase guards & quota res
 
     // Different version 5.9 MUST NOT hit 5.8 cache
     const diffVersion = await client.webSearch("TypeScript 5.9 new features", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(diffVersion.fromCache).toBe(false);
@@ -536,11 +536,12 @@ describe("Search cache option scoping, directional paraphrase guards & quota res
 });
 
 describe("Engine validation, safeSearch, StackExchange outage propagation, MV3 security & UI isolation (Findings #1, #2, #6, #7, #8, #12, #13)", () => {
-  it("declares linkedom as a runtime dependency and enforces requiresKey=false across all 60 default engines (Findings #1 & #7)", async () => {
-    const pkg = JSON.parse(
-      readFileSync(resolve(process.cwd(), "package.json"), "utf8")
-    ) as { dependencies?: Record<string, string> };
-    expect(pkg.dependencies?.linkedom).toBeTruthy();
+  it("ships a working bundled DOM parser and enforces requiresKey=false across all 60 default engines (Findings #1 & #7)", async () => {
+    const runtime = resolve(process.cwd(),"dist/reader/dom-runtime.js");
+    const { pathToFileURL } = await import("node:url");
+    const { DOMParser } = await import(/* @vite-ignore */ pathToFileURL(runtime).href);
+    expect(new DOMParser().parseFromString("<html><body><p>release</p></body></html>","text/html")
+      .querySelector("p").textContent).toBe("release");
 
     const yamlText = readFileSync(resolve(process.cwd(), "settings.yml"), "utf8");
     const parsed = parseSettingsYaml(yamlText);
@@ -1759,35 +1760,35 @@ describe("Fifth-pass review regressions (YAML key spelling & section reset, natu
 
     const affirmative = await client.webSearch(
       "storage systems supporting encrypted incremental remote backup on Linux servers",
-      { engines: "wikipedia", deepReadTopN: 0 }
+      { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 }
     );
     expect(affirmative.fromCache).toBe(false);
     expect(calls).toHaveLength(1);
 
     const negatedWithNot = await client.webSearch(
       "storage systems not supporting encrypted incremental remote backup on Linux servers",
-      { engines: "wikipedia", deepReadTopN: 0 }
+      { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 }
     );
     expect(negatedWithNot.fromCache).toBe(false);
     expect(calls).toHaveLength(2);
 
     const negatedWithWithout = await client.webSearch(
       "storage systems supporting backup without encrypted incremental remote on Linux servers",
-      { engines: "wikipedia", deepReadTopN: 0 }
+      { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 }
     );
     expect(negatedWithWithout.fromCache).toBe(false);
     expect(calls).toHaveLength(3);
 
     const negatedDifferentClause = await client.webSearch(
       "storage systems supporting encrypted incremental remote backup not on Linux servers",
-      { engines: "wikipedia", deepReadTopN: 0 }
+      { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 }
     );
     expect(negatedDifferentClause.fromCache).toBe(false);
     expect(calls).toHaveLength(4);
 
     const negatedContraction = await client.webSearch(
       "storage systems that don't support encrypted incremental remote backup on Linux servers",
-      { engines: "wikipedia", deepReadTopN: 0 }
+      { allowParaphraseCache: true, engines: "wikipedia", deepReadTopN: 0 }
     );
     // Matches `negatedWithNot` (`not_support`), NOT `affirmative`!
     expect(negatedContraction.fromCache).toBe(true);
@@ -2476,23 +2477,9 @@ describe("Sixth-pass review regressions (LLM dispatcher engine arrays & type che
     expect(observed).toHaveLength(1);
   });
 
-  it("decodes non-UTF-8 charsets cleanly in the documented TinyJS fanoutFetch README handler (Finding #6)", async () => {
-    const readmePath = resolve(process.cwd(), "README.md");
-    const readmeText = readFileSync(readmePath, "utf-8");
-
-    const fnStart = readmeText.indexOf("async fanoutFetch(req) {");
-    expect(fnStart).toBeGreaterThan(0);
-    const blockEnd = readmeText.indexOf("```", fnStart);
-    const methodBlock = readmeText.slice(fnStart, blockEnd).trim();
-
-    // Instantiate the exact `async fanoutFetch(req)` method documented in README.md against a stubbed fetch
-    const factory = new Function(
-      "fetch",
-      `return ({ ${methodBlock} }).fanoutFetch;`
-    ) as (f: typeof fetch) => (req: TransportRequest) => Promise<TransportResponse>;
-
+  it("decodes non-UTF-8 HTML meta charsets through the injected fetch transport (Finding #6)", async () => {
     const win1252CafeBytes = Uint8Array.from([
-      ...new TextEncoder().encode("<p>"),
+      ...new TextEncoder().encode('<meta charset="windows-1252"><p>'),
       0x93, // “
       ...new TextEncoder().encode("caf"),
       0xe9, // é
@@ -2505,13 +2492,12 @@ describe("Sixth-pass review regressions (LLM dispatcher engine arrays & type che
     const stubFetch: typeof fetch = async () =>
       new Response(win1252CafeBytes, {
         status: 200,
-        headers: { "Content-Type": 'text/html; charset="windows-1252"' },
+        headers: { "Content-Type": 'text/html' },
       });
 
-    const fanoutFetch = factory(stubFetch);
-    const res = await fanoutFetch({ url: "https://cafe.example.org/" });
+    const res = await new NativeFetchTransport(stubFetch).request({ url: "https://cafe.example.org/" });
     expect(res.text).not.toContain("\uFFFD");
-    expect(res.text).toBe("<p>“café” naïve</p>");
+    expect(res.text).toContain("<p>“café” naïve</p>");
   });
 });
 
@@ -3881,7 +3867,7 @@ describe("Eleventh-pass review regressions (quoted phrase exclusions, authoritat
     expect(calls).toHaveLength(2);
   });
 
-  it("makes a successful empty refresh authoritative for subsequent paraphrase-enabled reads even when the refresh disabled paraphrase matching (P2 #2)", async () => {
+  it("makes a successful empty refresh authoritative for subsequent paraphrase-enabled reads in the opt-in paraphrase namespace (P2 #2)", async () => {
     let returnHit = true;
     const { transport, calls } = makeTransport(() => ({
       text: JSON.stringify({
@@ -3896,19 +3882,18 @@ describe("Eleventh-pass review regressions (quoted phrase exclusions, authoritat
     const client = new FanoutClient({ transport, dom });
 
     const initial = await client.webSearch("how to repair bicycles", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(initial.results).toHaveLength(1);
     expect(calls).toHaveLength(1);
 
-    // Provider now returns zero hits; caller refreshes `repair bicycles` with paraphrase matching disabled
+    // Provider now returns zero hits; caller refreshes in the same opt-in namespace
     returnHit = false;
     const emptyRefresh = await client.webSearch("repair bicycles", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
       forceFresh: true,
-      allowParaphraseCache: false,
     });
     expect(emptyRefresh.fromCache).toBe(false);
     expect(emptyRefresh.results).toHaveLength(0);
@@ -3916,7 +3901,7 @@ describe("Eleventh-pass review regressions (quoted phrase exclusions, authoritat
 
     // Next ordinary `repair bicycles` search (paraphrase matching enabled) must NOT return the old cached hit
     const nextParaphraseEnabled = await client.webSearch("repair bicycles", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(nextParaphraseEnabled.fromCache).toBe(false);
@@ -3925,7 +3910,7 @@ describe("Eleventh-pass review regressions (quoted phrase exclusions, authoritat
 
     // Original phrasing must also have been invalidated
     const nextOriginalPhrasing = await client.webSearch("how to repair bicycles", {
-      engines: "wikipedia",
+      allowParaphraseCache: true, engines: "wikipedia",
       deepReadTopN: 0,
     });
     expect(nextOriginalPhrasing.fromCache).toBe(false);

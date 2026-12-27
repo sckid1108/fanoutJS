@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="./docs/assets/fanoutjs-logo.png" alt="fanoutJS Logo" width="230" />
+  <img src="./docs/assets/fanoutjs-icon.png" alt="fanoutJS Logo" width="230" />
 </p>
 
 # `fanoutJS` (`@argon/fanout-js`)
 
-[![Version](https://img.shields.io/badge/version-1.1.6-0f5bd8.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-0f5bd8.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-116336.svg)](./LICENSE)
 [![Zero API Keys](https://img.shields.io/badge/Search%20Engines-60%20Zero--Key-0b43a0.svg)](#1-60-zero-api-key-search-engines)
 [![MCP Server](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-3730a3.svg)](#4-model-context-protocol-stdio-mcp-server--fanout-mcp--cli-diagnostics)
@@ -20,6 +20,21 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 - **Sponsor**: [Buy Me a Coffee — `@tenuvahdesigns`](https://www.buymeacoffee.com/tenuvahdesigns)
 
 ---
+
+## Upgrading to 2.0
+
+Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0) for installs without build scripts.
+
+~~~js
+import { FanoutClient } from "@argon/fanout-js";
+
+const client = await FanoutClient.create();
+const web = await client.webSearch("Ubuntu install guide", { deepReadTopN: 0 });
+const photos = await client.webSearch("red panda", { preset: "images", maxResults: 3 });
+console.log(web.results[0]?.url, photos.results[0]?.thumbnailUrl || photos.results[0]?.mediaUrl);
+~~~
+
+Search needs no credentials. Each enabled provider can see your query. Set `settings.engines` to constrain all requests. Search cache lookups match exact normalized queries by default. The optional `verifyPreview` callback lets a trusted host check image availability before display. Rankings estimate topical relevance using metadata. Inspect the image and its license before reuse.
 
 ## Key Capabilities
 
@@ -92,7 +107,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 ```json
 {
   "dependencies": {
-    "@argon/fanout-js": "github:sckid1108/fanoutJS"
+    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0"
   }
 }
 ```
@@ -149,13 +164,12 @@ console.log(page.compressedMarkdown ?? page.markdown);
 ### 3. Site Mapping, Bounded Docs Crawling, Offline Local BM25 Index & Engine Health Check
 
 ```ts
-import { DEFAULT_SETTINGS, FanoutClient } from "@argon/fanout-js";
+import { FanoutClient } from "@argon/fanout-js";
 
 const fanout = await FanoutClient.create({
   autoIndexFetchedPages: true,
   settings: {
     reader: {
-      ...DEFAULT_SETTINGS.reader,
       blockPrivateNetworks: true, // default: blocks loopback, RFC1918 LAN, 169.254.169.254, redirect hops
       respectRobotsTxt: false,    // opt-in for single webFetch; defaults to true on webCrawl
     },
@@ -250,264 +264,15 @@ for (const call of completion.choices[0]?.message?.tool_calls ?? []) {
 
 ---
 
-## Using `fanoutJS` with TinyJS (`txiki.js` + WebView2 Desktop Apps)
+## Using fanoutJS with TinyJS and WebView2
 
-TinyJS apps have a split architecture that pairs naturally with `fanoutJS` **without needing a browser extension**:
-- **Backend (`src/backend/main.js` on `txiki.js`)**: Has native OS `fetch()` with **zero CORS blocks** across all 60 engines and arbitrary domains, plus `tjs:sqlite` (note: `txiki.js` is not Node.js, so avoid Node `fs`/`Buffer` imports in backend code).
-- **Frontend (`src/frontend/index.html` on WebView2)**: Has native Chromium `window.DOMParser` and WebGPU (`WebLLM`).
+Run discovery and reading together on the trusted backend. Bundle the public API and a DOM parser with the backend and inject `dom: new IsomorphicDomParser(DOMParser)`. Pass the backend transport to `client.withTransport(transport)` for each session. Scoped clients retain shared health, statistics, robots policy and stores. Share only within one trust boundary.
 
-The cleanest TinyJS integration runs `FanoutClient` in **WebView2** (using native `window.DOMParser`, `@mozilla/readability`, and `turndown`) while delegating raw HTTP `fetch()` calls over `tiny.api.call(...)` to `txiki.js`.
-
-### Step 1 — Bundle `fanoutJS` as a Single Browser ESM File for WebView2
-
-Run `esbuild` to create a self-contained browser bundle (marking `linkedom` external because WebView2 already provides native `window.DOMParser`):
-
-```bash
-npx --prefix lib/fanoutJS esbuild lib/fanoutJS/src/index.ts \
-  --bundle --format=esm --platform=browser --target=es2022 \
-  --external:linkedom \
-  --outfile=src/frontend/vendor/fanout.mjs
-```
-
-### Step 2 — Expose a CORS-Free `fanoutFetch` Handler in `src/backend/main.js`
-
-Add `fanoutFetch` inside `export const api = { ... }` in your TinyJS `src/backend/main.js`. It uses pure Web-standard `fetch`, `AbortController`, `ReadableStream`, and charset-aware `TextDecoder` (100% compatible with `txiki.js`):
-
-```js
-// Inside `export const api = { ... }` in src/backend/main.js
-async fanoutFetch(req) {
-  const rawUrl = String(req?.url || "").trim();
-  const allowPrivate = req?.allowPrivateNetworks === true;
-
-  const assertSafeUrl = (candidate) => {
-    let parsed;
-    try {
-      parsed = new URL(candidate);
-    } catch {
-      throw new Error(`Invalid URL: "${candidate}"`);
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("Only http:// and https:// URLs are allowed.");
-    }
-    if (!allowPrivate) {
-      const h = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-      if (
-        !h ||
-        (!h.includes(".") && !h.includes(":")) ||
-        h === "localhost" ||
-        h === "metadata.google.internal" ||
-        h.endsWith(".localhost") ||
-        h.endsWith(".local") ||
-        h.endsWith(".internal") ||
-        h === "::1" ||
-        h === "::" ||
-        /^fe[89ab][0-9a-f]:/i.test(h) ||
-        /^f[cd][0-9a-f]{2}:/i.test(h) ||
-        /^::ffff:(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/i.test(h)
-      ) {
-        throw new Error(`Blocked outbound request to private or reserved host "${parsed.hostname}"`);
-      }
-      const m4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-      if (m4) {
-        const [a, b] = [Number(m4[1]), Number(m4[2])];
-        if (
-          a === 0 ||
-          a === 10 ||
-          a === 127 ||
-          (a === 100 && b >= 64 && b <= 127) ||
-          (a === 169 && b === 254) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 192 && b === 168) ||
-          a >= 224
-        ) {
-          throw new Error(`Blocked outbound request to private or reserved IP "${parsed.hostname}"`);
-        }
-      }
-    }
-    return parsed.href;
-  };
-
-  let currentUrl = assertSafeUrl(rawUrl);
-  let currentMethod = req?.method || "GET";
-  let currentBody = req?.body;
-  let currentHeaders = {
-    "User-Agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-    Accept:
-      "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
-    "Accept-Language": "en-US,en;q=0.9",
-    ...(req?.headers || {}),
-  };
-
-  const timeoutMs = req?.timeoutMs ?? 8000;
-  const maxBytes = req?.maxBytes ?? 2 * 1024 * 1024;
-  const startedAt = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    let res;
-    let hops = 0;
-    while (true) {
-      res = await fetch(currentUrl, {
-        method: currentMethod,
-        headers: currentHeaders,
-        body: currentBody,
-        redirect: "manual",
-        signal: controller.signal,
-      });
-
-      if (res.type === "opaqueredirect" || (res.status === 0 && !res.ok)) {
-        throw new Error(`Blocked uninspectable opaque redirect from ${currentUrl}`);
-      }
-
-      if ([301, 302, 303, 307, 308].includes(res.status)) {
-        const loc = res.headers.get("location")?.trim();
-        if (!loc) break;
-        try { await res.body?.cancel(); } catch {}
-        hops += 1;
-        if (hops > 10) throw new Error("Maximum redirects (10) exceeded.");
-        const nextUrl = assertSafeUrl(new URL(loc, currentUrl).href);
-        if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
-          delete currentHeaders.Authorization;
-          delete currentHeaders.authorization;
-          delete currentHeaders.Cookie;
-          delete currentHeaders.cookie;
-        }
-        if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === "POST")) {
-          currentMethod = "GET";
-          currentBody = undefined;
-        }
-        currentUrl = nextUrl;
-        continue;
-      }
-      break;
-    }
-
-    const finalUrl = assertSafeUrl(res.url || currentUrl);
-    const headers = {};
-    res.headers.forEach((v, k) => {
-      headers[k.toLowerCase()] = v;
-    });
-
-    let truncated = false;
-    let totalBytes = 0;
-    const chunks = [];
-
-    if (res.body?.getReader) {
-      const reader = res.body.getReader();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          if (totalBytes + value.byteLength > maxBytes) {
-            const keep = maxBytes - totalBytes;
-            if (keep > 0) {
-              chunks.push(value.subarray(0, keep));
-              totalBytes += keep;
-            }
-            truncated = true;
-            try { await reader.cancel(); } catch {}
-            break;
-          }
-          chunks.push(value);
-          totalBytes += value.byteLength;
-        }
-      }
-    } else {
-      const buf = new Uint8Array(await res.arrayBuffer());
-      truncated = buf.byteLength > maxBytes;
-      totalBytes = truncated ? maxBytes : buf.byteLength;
-      chunks.push(truncated ? buf.subarray(0, maxBytes) : buf);
-    }
-
-    const merged = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const c of chunks) {
-      merged.set(c, offset);
-      offset += c.byteLength;
-    }
-
-    const contentType = headers["content-type"] ?? "";
-    const charsetMatch = contentType.match(
-      /(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;"']+))/i
-    );
-    const charset =
-      (charsetMatch?.[1] ?? charsetMatch?.[2] ?? charsetMatch?.[3] ?? "")
-        .trim()
-        .replace(/^["']+|["']+$/g, "")
-        .toLowerCase() || "utf-8";
-    let text;
-    try {
-      text = new TextDecoder(charset).decode(merged);
-    } catch {
-      text = new TextDecoder("utf-8").decode(merged);
-    }
-
-    return {
-      ok: res.ok,
-      status: res.status,
-      statusText: res.statusText,
-      finalUrl,
-      contentType,
-      headers,
-      text,
-      truncated,
-      byteLength: totalBytes,
-      elapsedMs: Date.now() - startedAt,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-```
-
-### Step 3 — Import `fanout.mjs` in TinyJS Frontend (`src/frontend/index.html`)
-
-Pass a custom `FetchTransport` backed by `tiny.api.call("fanoutFetch", req)`:
-
-```js
-import {
-  FanoutClient,
-  IsomorphicDomParser,
-  FANOUT_LLM_TOOLS,
-  dispatchFanoutToolCall,
-} from "./vendor/fanout.mjs";
-
-const tinyJsTransport = {
-  name: "tinyjs-ipc-fetch",
-  request(req) {
-    return tiny.api.call("fanoutFetch", req);
-  },
-};
-
-const fanout = new FanoutClient({
-  transport: tinyJsTransport,
-  dom: new IsomorphicDomParser(), // uses WebView2's native window.DOMParser
-});
-
-// Zero-CORS multi-engine search + Readability/Turndown extraction inside TinyJS:
-const search = await fanout.webSearch("TinyJS WebView2 txiki sqlite", {
-  preset: "agent",
-  deepReadTopN: 3,
-  maxOutputTokens: 1200,
-});
-console.log(search.synthesizedContextMarkdown);
-
-// Direct Full-Page Markdown Reader inside TinyJS:
-const article = await fanout.webFetch("https://example.com", {
-  maxOutputTokens: 800,
-});
-console.log(article.markdown);
-```
-
-*(Optional: To persist `fanoutJS` cache entries or durable `LocalDocumentIndex` snapshots in TinyJS's `tjs:sqlite`, implement the 5-method `CacheStore` interface — `get`, `set`, `listKeys`, `delete`, `clear` — ensuring `set` commits or rejects reliably so `saveToCacheStore` read-back verification succeeds).*
-
----
+Send serializable tool arguments and a request ID over IPC. Keep the AbortController and the redirect hook in the same process as the network request. A transport must validate each target, await `onRedirectHop` before following each redirect, enforce size and time caps, and stop on cancellation. Only then set `supportsRedirectHooks: true`. A transport without that capability cannot use the keyed adapters. The native browser transport rejects opaque redirects.
 
 ## Using in Browser Web Apps & Unpacked Manifest V3 Extension
 
-### Option A — Unpacked Manifest V3 Extension (Zero CORS Blocks Across `<all_urls>`)
+### Option A — Unpacked Manifest V3 Extension
 
 1. Build the extension bundles:
    ```bash

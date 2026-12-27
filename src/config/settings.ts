@@ -180,6 +180,7 @@ export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
 };
 
 export const DEFAULT_SETTINGS: FanoutSettings = {
+  adaptive: true,
   defaultPreset: "agent",
   engines: [...ENGINE_PRESETS.agent],
   timeoutMs: 8000,
@@ -289,10 +290,10 @@ export function parseCategoriesParam(
  * `engines: []` list throws immediately rather than broadening queries to default engines.
  */
 export const MAX_TIMEOUT_MS = 600_000;
-const MAX_READER_BYTES = 100 * 1024 * 1024;
+export const MAX_READER_BYTES = 100 * 1024 * 1024;
 const MAX_CACHE_TTL_SECONDS = 365 * 24 * 3600;
 
-function assertBoundedInt(
+export function assertBoundedInt(
   value: unknown,
   field: string,
   min: number,
@@ -534,7 +535,9 @@ export function parseSettingsYaml(
     }
 
     if (section === "search") {
-      if (key === "default_preset") {
+      if (key === "adaptive") {
+        next.adaptive = parseBooleanValue(val, key, section);
+      } else if (key === "default_preset") {
         if (!(val in ENGINE_PRESETS)) {
           throw new Error(`Unknown default_preset in settings YAML: "${val}"`);
         }
@@ -607,6 +610,8 @@ export function parseSettingsYaml(
   } else {
     next.engines = [...ENGINE_PRESETS[next.defaultPreset]];
   }
+
+  if (sawEnginesKey) next.allowedEngines = [...next.engines];
 
   if (sawFormatsKey) {
     if (rawYamlFormats.length === 0) {

@@ -66,7 +66,10 @@ export function fuseResultsWithRrf(
     const image = hit.category === "images";
     // A Commons File page identifies one asset across upload and Special:FilePath URLs.
     const filePage = image && canonical.startsWith("https://commons.wikimedia.org/wiki/File:");
-    const key = image ? "image:" + (filePage ? canonical : safeMedia || safeThumb || canonical) : canonical;
+    const asset = safeMedia || safeThumb || canonical;
+    const upload = image && asset.match(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?\w\/\w\w\/([^/?#]+)/i);
+    const assetKey = upload ? canonicalizeUrl("https://commons.wikimedia.org/wiki/File:" + upload[1]) : asset;
+    const key = image ? "image:" + (filePage ? canonical : assetKey) : canonical;
     const existing = grouped.get(key);
     if (!existing) {
       grouped.set(key, {

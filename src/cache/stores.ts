@@ -43,11 +43,16 @@ export class MemoryCacheStore implements CacheStore {
   private readonly maxEntries: number;
   private nextWriteSeq = 1;
 
-  constructor(maxEntries = 300) {
+  private readonly bytes = new Map<string, number>();
+  private storedBytes = 0;
+  constructor(maxEntries = 300, private readonly maxBytes = 32 * 1024 * 1024) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("Invalid cache byte capacity");
     this.maxEntries = maxEntries;
   }
 
   private unindexEntryCanons(key: string): void {
+    this.storedBytes -= this.bytes.get(key) ?? 0;
+    this.bytes.delete(key);
     const prev = this.keyToCanons.get(key);
     if (!prev) return;
     this.keyToCanons.delete(key);
@@ -207,9 +212,21 @@ export class MemoryCacheStore implements CacheStore {
         }
       }
     }
+    const size = new TextEncoder().encode(JSON.stringify(entry)).length;
+    if (size > this.maxBytes) return;
+    for (const [k, old] of this.map) {
+      if (this.storedBytes + size <= this.maxBytes) break;
+      if (!isSerializedIndexSnapshotEntry(old)) {
+        this.unindexEntryCanons(k);
+        this.map.delete(k);
+      }
+    }
+    if (this.storedBytes + size > this.maxBytes) return;
     const cloned = cloneCachePayload(entry as CacheEntry<unknown>);
     this.map.set(entry.key, cloned);
     this.indexEntryCanons(cloned);
+    this.bytes.set(entry.key, size);
+    this.storedBytes += size;
   }
 
   async listKeys(prefix?: string): Promise<string[]> {
@@ -235,6 +252,8 @@ export class MemoryCacheStore implements CacheStore {
     this.keyToCanons.clear();
     this.canonToKeys.clear();
     this.map.clear();
+    this.bytes.clear();
+    this.storedBytes = 0;
   }
 }
 
