@@ -39,6 +39,7 @@ import type {
   DomParserProvider,
   FanoutSettings,
   FetchedDocument,
+  FetchedImage,
   FetchTransport,
   TransportResponse,
   WebFetchOptions,
@@ -724,7 +725,7 @@ async function invalidateCachedPageAndDependentEntries(params: {
       for (const urlSuffix of urlSuffixes) {
         if (!k.endsWith(urlSuffix)) continue;
         const middle = k.slice(pagePrefix.length, k.length - urlSuffix.length);
-        if (/^ct=\d+:links=[01]:imgs=[01]$/.test(middle)) {
+        if (/^ct=\d+:links=[01]:imgs=[012]$/.test(middle)) {
           directCandidates.add(k);
           matchedDirectSuffix = true;
           break;
@@ -1529,7 +1530,7 @@ export async function executeWebFetch(
   const nsPrefix = encodePageNamespacePrefix(deps.cacheNamespace);
   const extractSettingsKey = `${nsPrefix}ct=${effectiveCharThreshold}:links=${
     effectiveIncludeLinks ? 1 : 0
-  }:imgs=${effectiveIncludeImages ? 1 : 0}`;
+  }:imgs=${effectiveIncludeImages ? 2 : 0}`;
   const cacheKey = `page:${extractSettingsKey}:${normalizedUrl}`;
   const readerMaxAgeMs = deps.settings.cache.ttlCurrentSeconds * 1000;
   const cacheRefForPrep = deps.cache;
@@ -2099,7 +2100,8 @@ export function extractDocumentFromTransportResponse(
       res.text,
       safeFinalUrl,
       deps.dom,
-      opts.charThreshold
+      opts.charThreshold,
+      opts.includeImages
     );
     // Some services send HTTP 200 for a cookie interstitial. Never cache it as article evidence.
     if (extracted.textContent.length < 650 && /cookies must be enabled/i.test(extracted.textContent) &&
@@ -2109,6 +2111,7 @@ export function extractDocumentFromTransportResponse(
     const bodyMd = extracted.limited ? extracted.textContent : htmlToCleanMarkdown(extracted.cleanHtml, {
       includeLinks: opts.includeLinks,
       includeImages: opts.includeImages,
+      separateImages: true,
     }, deps.dom);
 
     const headerLines: string[] = [`# ${extracted.title}`];
@@ -2120,9 +2123,17 @@ export function extractDocumentFromTransportResponse(
     if (metaBits.length > 0) {
       headerLines.push(`*${metaBits.join(" · ")}*`);
     }
-    const fullMd = bodyMd.startsWith(`# ${extracted.title}`)
+    let fullMd = bodyMd.startsWith(`# ${extracted.title}`)
       ? bodyMd
       : `${headerLines.join("\n")}\n\n${bodyMd}`.trim();
+
+    const docImages = opts.includeImages && extracted.images.length > 0 ? extracted.images : undefined;
+    if (docImages) {
+      const pageImagesBlock = formatPageImagesSection(docImages);
+      if (pageImagesBlock) {
+        fullMd = `${fullMd}\n\n${pageImagesBlock}`.trim();
+      }
+    }
 
     return attachDigest({
       url: normalizedUrl,
@@ -2135,6 +2146,7 @@ export function extractDocumentFromTransportResponse(
       excerpt: extracted.excerpt,
       markdown: fullMd,
       textContent: extracted.textContent,
+      ...(docImages ? { images: docImages } : {}),
       contentType: res.contentType,
       extractionMethod: extracted.method,
       truncated: res.truncated || !!extracted.limited,
@@ -2148,27 +2160,59 @@ export function extractDocumentFromTransportResponse(
   throw new UnsupportedMediaTypeError(res.contentType, safeFinalUrl);
 }
 
+const PAGE_IMAGES_HEADING = "## Page Images";
+
+function sanitizeImageAltForMarkdown(alt: string): string {
+  return alt.replace(/[\r\n\\\[\]<>]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function formatImageLine(img: FetchedImage): string {
+  const safeUrl = img.url.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const dims = img.width && img.height ? ` (${img.width}x${img.height})` : "";
+  const cleanAlt = img.alt ? sanitizeImageAltForMarkdown(img.alt) : "";
+  return cleanAlt ? `- ![${cleanAlt}](${safeUrl})${dims}` : `- Image: ${safeUrl}${dims}`;
+}
+
+export function formatPageImagesSection(
+  images: readonly FetchedImage[] | undefined,
+  maxTokens?: number,
+  maxItems = 12
+): string {
+  if (!images || images.length === 0) return "";
+  const lines: string[] = [PAGE_IMAGES_HEADING];
+  for (const img of images) {
+    if (lines.length > maxItems) break;
+    const line = formatImageLine(img);
+    if (maxTokens !== undefined && estimateTokens([...lines, line].join("\n")) > maxTokens) continue;
+    lines.push(line);
+  }
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
 function applyPostFetchTransform(
   doc: FetchedDocument,
   settings: FanoutSettings,
   options?: WebFetchOptions
 ): FetchedDocument {
   const out: FetchedDocument = { ...doc };
+  const effectiveIncludeImages = options?.includeImages ?? settings.reader.includeImages;
   if (options?.focusQuery || options?.maxOutputTokens !== undefined) {
     const budget = options?.maxOutputTokens ?? settings.ranker.maxOutputTokens;
     out.maxOutputTokens = budget;
-    const compressed = compressDocumentForQuery(
-      doc.markdown,
-      options?.focusQuery ?? doc.title,
-      budget,
-      {
+    // Remove only our own exact suffix. An article can have a real Page Images heading.
+    const images = effectiveIncludeImages ? doc.images : undefined;
+    const suffix = images?.length ? "\n\n" + formatPageImagesSection(images) : "";
+    const prose = suffix && doc.markdown.endsWith(suffix) ? doc.markdown.slice(0, -suffix.length) : doc.markdown;
+    const block = budget >= 180 ? formatPageImagesSection(images, Math.min(320, Math.floor(budget * 0.3))) : "";
+    const appendix = block ? "\n\n" + block : "";
+    const compressed = compressDocumentForQuery(prose, options?.focusQuery ?? doc.title,
+      budget - estimateTokens(appendix), {
         k1: settings.ranker.bm25K1,
         b: settings.ranker.bm25B,
         contextWindowSentences: settings.ranker.contextWindowSentences,
-      }
-    );
-    out.compressedMarkdown = compressed;
-    out.compressedTokens = estimateTokens(compressed);
+      });
+    out.compressedMarkdown = (compressed + appendix).trim();
+    out.compressedTokens = estimateTokens(out.compressedMarkdown);
   }
   if (options?.format) {
     out.formattedOutput = exportFetchedDocument(out, options.format);

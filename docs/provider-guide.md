@@ -1,10 +1,22 @@
 # fanoutJS 2.0.0 search configuration
 
-## Revision 2 behavior
+## Revision 3 behavior
 
 Inspect `response.routing` and `response.engineOutcomes` for each request. A health check reports endpoint behavior for one canary query. Test a representative query and inspect the actual page or picture before drawing conclusions about relevance. Node requests identify fanoutJS by version. Rate limits, challenge pages and empty results vary by source.
 
 An explicit allowlist wins over adaptive routing. Incompatible presets and categories fail before dispatch. Signed values such as `-12V` and flags such as `-O3` remain part of the subject. A standalone exclusion such as `-car` filters matching words in the available metadata. It cannot exclude every related concept. Weak web matches carry `confidence: "partial"` and a warning. Image matching keeps subject and model constraints. Preview callbacks share a deadline and receive an abort signal.
+
+## SafeSearch
+
+| Extension | JavaScript | `web_search` | Behavior |
+|---|---|---|---|
+| Provider default | omit `safeSearch` | omit `safe_search` | Retain adapter defaults. Some adapters use conservative defaults. |
+| Off | `safeSearch: false` | `safe_search: false` | Allow maturity-flagged results and send the least restrictive setting where supported. |
+| Strict | `safeSearch: true` | `safe_search: true` | Skip unsupported adapters and request strict filtering from the remaining providers. |
+
+The 18 keyless adapters with SafeSearch controls include web, image, news and video sources. Off sends explicit settings including `nsfw=0` for [Marginalia](https://about.marginalia-search.com/article/api/) and both `mature=true` and `unstable__include_sensitive_results=true` for [Openverse](https://api.openverse.org/v1/schema/?format=json). The optional Brave APIs use `safesearch=off`, Pixabay uses `safesearch=false` and both SearXNG adapters send `safesearch=0`. The Pixabay cache isolates Off from filtered responses.
+
+An engine without a switch can still participate in Off searches. Its index, region, account rules and server-side restrictions remain outside the client's control. Off preserves relevance checks, explicit query exclusions, dead-link removal and URL protections. SafeSearch applies to discovery. Direct page reading does not classify the content of a known URL.
 
 ## Checking pages and handling outages
 
@@ -14,7 +26,7 @@ With deep reading enabled, adaptive web search omits HTTP 404, 410 and 451 respo
 
 For shopping queries without a year, dated pages more than two calendar years old rank below comparable current or undated results. Check the actual offer and date. Documentation queries can recover a single adjacent letter swap when the corrected term appears in both the title and domain. Bing receives optimization levels without the leading minus sign on supported compiler queries. MDN can receive a narrower API topic. The returned query stays as entered.
 
-Pin `v2.0.0+rev.2` for these changes. Provider cooldowns use valid `Retry-After` seconds or HTTP dates on blocked responses. A CAPTCHA is an access block. A client-rendered page with only a translation string for “no results” is an error. Neither proves there are no matches. Use a representative web query such as `USB connections` for web engines and a visible subject such as `red panda` for image engines.
+Pin `v2.0.0+rev.3` for these changes. Provider cooldowns use valid `Retry-After` seconds or HTTP dates on blocked responses. A CAPTCHA is an access block. A client-rendered page with only a translation string for “no results” is an error. Neither proves there are no matches. Use a representative web query such as `USB connections` for web engines and a visible subject such as `red panda` for image engines.
 
 ## Keyless operation
 

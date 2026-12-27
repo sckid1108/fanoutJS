@@ -1,12 +1,14 @@
 # Upgrading to fanoutJS 2.0.0
 
-## Revision 2
+## Revision 3
 
-Install the `v2.0.0+rev.2` Git tag or its assets to update an existing 2.0.0 installation. The original release and both revisions return `FANOUT_VERSION === "2.0.0"`. For a Git dependency, use `github:sckid1108/fanoutJS#v2.0.0+rev.2` and refresh the consuming project's lockfile when upgrading.
+Install the `v2.0.0+rev.3` Git tag or its assets to update an existing 2.0.0 installation. All 2.0.0 builds return `FANOUT_VERSION === "2.0.0"`. For a Git dependency, use `github:sckid1108/fanoutJS#v2.0.0+rev.3` and refresh the consuming project's lockfile when upgrading.
 
-To update the unpacked extension, extract the revision 2 ZIP into a separate folder and load that folder. The filename is shared across revisions, so check the release tag before downloading.
+To update the unpacked extension, extract the revision 3 ZIP into a separate folder and load that folder. The filename is shared across revisions, so check the release tag before downloading.
 
-- No settings changes, API keys or index rebuild are required. Earlier adaptive search cache entries are skipped automatically.
+- HTML image extraction now defaults to **on**. If your existing `settings.yml` has `reader.include_images: false`, that explicit setting still wins. Keep it for text-only applications or use `includeImages: false` per fetch. Review remote image loading before rendering Markdown.
+- Use `safeSearch: false` or `safe_search: false` for Off. An omitted setting preserves default behavior. The extension has a separate Off choice. Providers may enforce restrictions.
+- No API keys or index rebuild are required. Earlier search and page caches may miss once as the new cache keys take effect.
 - Review provider scope if you restrict where queries can go. Adaptive web searches can query a second source even when a single provider supplies enough links. Keep an explicit allowlist for restricted deployments.
 - A deep read can remove a dead link and promote a result that has no `liveFetchStatus`. Check the status of each hit instead of assuming that the first N were all read. Use `forceFresh: true` with a positive `deepReadTopN` for a fresh check.
 - A script-only search page can now report an error where previous versions reported zero hits. Handle `blocked` and `error` separately from `empty` in health dashboards.
@@ -24,7 +26,7 @@ To update the unpacked extension, extract the revision 2 ZIP into a separate fol
 Use Node 22.13 or newer. For development use a supported even-numbered Node release, `npm ci`, `npm run build:release` and `npm test`. Git installs need lifecycle scripts. For production with scripts disabled use the compiled archive.
 
 ~~~sh
-npm install --ignore-scripts https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0%2Brev.2/argon-fanout-js-2.0.0.tgz
+npm install --ignore-scripts https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0%2Brev.3/argon-fanout-js-2.0.0.tgz
 ~~~
 
 The Node reader lazily loads `dist/reader/dom-runtime.js`. Linkedom is now a build dependency. This preserves the tested htmlparser2 and domutils versions in downstream installs. See `dist/reader/THIRD_PARTY.txt`. Ship the entire dist directory including the extraction worker.

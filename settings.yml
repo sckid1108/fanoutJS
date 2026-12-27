@@ -23,7 +23,7 @@ reader:
   max_bytes: 2097152
   char_threshold: 220
   include_links: true
-  include_images: false
+  include_images: true
   block_private_networks: true
   respect_robots_txt: false
   robots_user_agent: fanoutjs

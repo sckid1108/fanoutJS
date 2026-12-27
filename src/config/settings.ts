@@ -193,7 +193,7 @@ export const DEFAULT_SETTINGS: FanoutSettings = {
     maxBytes: 2 * 1024 * 1024,
     charThreshold: 220,
     includeLinks: true,
-    includeImages: false,
+    includeImages: true,
     blockPrivateNetworks: true,
     respectRobotsTxt: false,
     robotsUserAgent: "fanoutjs",

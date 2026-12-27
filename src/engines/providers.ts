@@ -41,7 +41,7 @@ export function configureProviders(options: ProviderOptions = {}) {
     const fetch = def.search;
     def.search = async (q, ctx) => {
       if (!ctx.transport.supportsRedirectHooks) throw new Error("Keyed searches require redirect enforcement");
-      const cacheKey = JSON.stringify([q, ctx.maxPerEngine, !!ctx.safeSearch]);
+      const cacheKey = JSON.stringify([q, ctx.maxPerEngine, ctx.safeSearch === false ? "off" : true]);
       if (account === "pixabay") {
         const saved = store.getImages!(cacheKey);
         if (saved) return saved;
@@ -86,7 +86,7 @@ export function configureProviders(options: ProviderOptions = {}) {
       url: r.url, title: r.alt, author: r.photographer, snippet: "Photo by " + r.photographer + " on Pexels", mediaUrl: r.src?.large, thumbnailUrl: r.src?.medium
     })));
   keyed("pixabay", "pixabay", true, true, key => async (q, ctx, n) => rows((await json(ctx,
-    "https://pixabay.com/api/?" + params({ key, q, per_page: Math.max(n, 3), safesearch: "true" }),
+    "https://pixabay.com/api/?" + params({ key, q, per_page: Math.max(n, 3), safesearch: ctx.safeSearch === false ? "false" : "true" }),
     { onRedirectHop: denyRedirect })).hits).map(r => ({
       title: r.tags, url: r.pageURL, author: r.user, snippet: "Image by " + r.user + " on Pixabay", mediaUrl: r.webformatURL, thumbnailUrl: r.previewURL
     })));
@@ -105,6 +105,7 @@ export function configureProviders(options: ProviderOptions = {}) {
         if (/(^|\s)[!:][^\s]/.test(q)) throw new Error("SearXNG directives are disabled");
         const data = await json(ctx, url.href + "?" + params({
           q, format: "json", language: ctx.language || "auto",
+          ...(ctx.safeSearch === false ? { safesearch: "0" } : {}),
           ...(engines ? { engines } : { categories: image ? "images" : "general" })
         }), { onRedirectHop: denyRedirect });
         if (data.unresponsive_engines?.length) ctx.reportPartialFailure?.("Some SearXNG engines did not respond");

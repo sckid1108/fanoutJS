@@ -125,8 +125,9 @@ export function decodePageNamespacePrefix(nsPrefix: string): string | undefined 
   return decodeKeyComponent(inner);
 }
 
-const PAGE_EXTRACT_SEGMENT_RE = /^ct=\d+:links=[01]:imgs=[01]:/;
-const SEARCH_SCOPE_REST_RE = /^[^|]*\|lang=/;
+// 0 = disabled, 1 = legacy inline images, 2 = structured page images.
+const PAGE_EXTRACT_SEGMENT_RE = /^ct=\d+:links=[01]:imgs=[012]:/;
+const SEARCH_SCOPE_REST_RE = /^(?:(?:standard|verified)\|v2(?:r3)?-(?:exact|similar)\|)?[^|]*\|(?:adaptive-v2(?:-live)?:[^|]*\|)?(?:fixed-list\|)?lang=/;
 
 export function isKeyInPageNamespace(key: string, nsPrefix: string): boolean {
   if (nsPrefix) {

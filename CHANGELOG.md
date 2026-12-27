@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.0.0 revision 3](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.3) - 2026-12-27
+
+Pin `v2.0.0+rev.3`. The package and MV3 manifest remain at `2.0.0` and all 60 default adapters remain keyless.
+
+### Changed
+
+- HTML reads include structured image references and a budgeted Page Images section by default. Disable them with `includeImages: false`, `reader.include_images: false` in YAML or `include_images: false` in `web_fetch`.
+- The extension exposes image extraction and three SafeSearch modes. Explicit Off retains maturity-flagged matches and requests unfiltered results where supported. Providers can still restrict their own results.
+
+### Fixed
+
+- Forward explicit Off settings across web and image providers, including the optional Pixabay and SearXNG adapters. Keep Off separate from filtered cache entries.
+- Use Bing's image results endpoint and count unique assets toward its limit. Merge duplicate Wikimedia thumbnail sizes and prefer article photos over logos and maps.
+- Preserve article sections named Page Images, enforce compression budgets and honor the image opt-out in tables. Reject unusable image references and known tracking pixels.
+- Recognize adaptive and fixed search cache keys during invalidation and separate page, crawl and search entries by reader settings.
+
+---
+
 ## [2.0.0 revision 2](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2) - 2026-12-27
 
 Pin `v2.0.0+rev.2` or download its [release assets](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2). The package and extension versions remain 2.0.0. All 60 default adapters still work without user credentials.
