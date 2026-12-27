@@ -42,6 +42,9 @@ import {
   MAX_CRAWL_MAX_PAGES,
 } from "./crawler/site-crawler.js";
 import { executeCheckEngines } from "./diagnostics/engine-checker.js";
+import { planSearch, runPlan } from "./engines/routing.js";
+import type { ProviderOptions } from "./engines/providers.js";
+export type { Account, UsageStore, ProviderOptions } from "./engines/providers.js";
 import { EngineRegistry } from "./engines/engine-registry.js";
 import {
   assertNoMediaWikiApiError,
@@ -172,7 +175,7 @@ function isSearchCacheMutationSuperseded(
   return false;
 }
 
-export const FANOUT_VERSION = "1.1.5";
+export const FANOUT_VERSION = "1.1.6";
 
 export * from "./types.js";
 export type {
@@ -274,6 +277,9 @@ export interface FanoutClientConfig {
   settings?: Partial<FanoutSettings>;
   settingsYaml?: string;
   extraEngines?: EngineDefinition[];
+  providers?: ProviderOptions;
+  /** Share one registry across related clients to preserve provider cooldowns. */
+  registry?: EngineRegistry;
   /** Paraphrase token Jaccard threshold for semantic cache hits (default: 0.8) */
   semanticCacheThreshold?: number;
   /** Explicit allowlist of private/LAN hostnames permitted when `blockPrivateNetworks` is true */
@@ -321,7 +327,8 @@ export class FanoutClient {
   };
 
   constructor(config?: FanoutClientConfig) {
-    this.registry = new EngineRegistry(config?.extraEngines);
+    if (config?.registry && (config.extraEngines || config.providers)) throw new Error("Configure adapters on the shared registry");
+    this.registry = config?.registry ?? new EngineRegistry(config?.extraEngines, config?.providers);
     const allowedIds = new Set<string>(this.registry.listDefinitions().map((d) => d.id));
 
     const baseSettings = config?.settingsYaml
@@ -522,14 +529,16 @@ export class FanoutClient {
 
     const t0 = Date.now();
     assertValidLanguageOption(options?.language);
-    const enginesToRun = this.registry.resolveEngines(this.settings, options);
+    const selected = this.registry.resolveEngines(this.settings, options);
+    const plan = planSearch(trimmedQuery, this.settings, options, this.registry);
+    const enginesToRun = plan ? [...plan.primary, ...plan.backup] : selected;
     this.stats.totalSearches += 1;
 
     const format: ExportFormat = options?.format ?? "markdown";
     const maxResults = options?.maxResults ?? this.settings.maxResults;
-    const maxPerEngine = options?.maxPerEngine ?? Math.min(10, Math.max(1, maxResults));
+    const maxPerEngine = options?.maxPerEngine ?? Math.min(10, Math.max(plan ? 8 : 1, maxResults));
     const timeoutMs = options?.timeoutMs ?? this.settings.timeoutMs;
-    const deepReadCount =
+    const deepReadCount = plan?.image ? 0 :
       options?.deepReadTopN !== undefined
         ? options.deepReadTopN
         : this.settings.ranker.fetchTopPages;
@@ -587,6 +596,7 @@ export class FanoutClient {
     const optionsScopeKey = [
       ...(nsToken ? [nsToken] : []),
       sortedEngines.join(","),
+      ...(plan ? ["adaptive-v1:"+plan.primary.join(",")] : []),
       `lang=${langScope}`,
       `safe=${safeScope}`,
       ...(imageSearch ? ["image-assets-v1"] : []),
@@ -825,21 +835,21 @@ export class FanoutClient {
       const orderTicket = prep.orderTicket;
       const requestSeq = orderTicket ? orderTicket.seq : 0;
       // Stage 2: Concurrent Multi-Engine Fan-Out + RRF Fusion
-      const {
-        hits: rawHits,
-        outcomes,
-        warnings,
-      } = await this.registry.fanOut(trimmedQuery, enginesToRun, {
+      const engineContext = {
         transport: this.transport,
         dom: this.dom,
         maxPerEngine,
         timeoutMs,
-        language: options?.language,
+        language: options?.language ?? (plan && /\p{Script=Hebrew}/u.test(trimmedQuery) ? "he-IL"
+          : plan && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(trimmedQuery) ? "ja-JP" : undefined),
         safeSearch: options?.safeSearch,
         allowPrivateNetworks: effectiveAllowPrivate,
         allowedHosts: this.allowedHosts,
         signal: options?.signal,
-      });
+      };
+      const {hits: rawHits, outcomes, warnings} = plan
+        ? await runPlan(this.registry, plan, engineContext, maxResults)
+        : await this.registry.fanOut(trimmedQuery, enginesToRun, engineContext);
       if (options?.signal?.aborted) {
         throw options.signal.reason instanceof Error
           ? options.signal.reason
@@ -858,6 +868,12 @@ export class FanoutClient {
         engineWeights,
         // Apply the output limit only after text scoring the bounded engine results.
       });
+
+      const relevance = new Map<string,number>();
+      if (plan) for (const hit of rawHits) {
+        const key = hit.mediaUrl || hit.thumbnailUrl || canonicalizeUrl(hit.url);
+        relevance.set(key, Math.max(relevance.get(key) ?? 0, plan.score(hit)));
+      }
 
       const pendingLocalExcerpts = new WeakMap<FusedSearchHit, string>();
 
@@ -919,7 +935,9 @@ export class FanoutClient {
       for (let i = 0; i < fused.length; i++) {
         const normBm25 = bm25Scores[i] / maxBm25;
         fused[i].bm25Score = Number(bm25Scores[i].toFixed(4));
-        fused[i].combinedScore = Number((fused[i].rrfScore + normBm25 * 0.025).toFixed(6));
+        const key = fused[i].mediaUrl || fused[i].thumbnailUrl || fused[i].canonicalUrl;
+        const boost = (relevance.get(key) ?? 0) * 0.024;
+        fused[i].combinedScore = Number((fused[i].rrfScore + normBm25 * 0.025 + boost).toFixed(6));
       }
       fused.sort((a, b) => b.combinedScore - a.combinedScore);
       const topResults = maxResults > 0 ? fused.slice(0, maxResults) : [];
@@ -1109,7 +1127,7 @@ export class FanoutClient {
         ttlSeconds,
         fromCache: false,
         maxOutputTokens: effectiveTokenBudget,
-        enginesUsed: enginesToRun,
+        enginesUsed: plan ? enginesToRun.filter(id => outcomes.some(o=>o.engine===id)) : enginesToRun,
         engineOutcomes: outcomes,
         warnings: warnings.length > 0 ? warnings : undefined,
         results: topResults,
@@ -1127,7 +1145,7 @@ export class FanoutClient {
       draftBase.estimatedRawTokens = Math.max(deepReadRawTokens, unbudgetedMarkdownTokens);
 
       // Require complete eligible outcomes and no degraded/failed provider before caching or deleting prior results (F06)
-      const allEnginesReported = outcomes.length === enginesToRun.length;
+      const allEnginesReported = outcomes.length === draftBase.enginesUsed.length;
       const hasCompletePositiveOutcome = outcomes.some((o) => o.ok && !o.partialFailure);
       const hadTransientEngineFailure =
         !allEnginesReported ||
@@ -1317,6 +1335,7 @@ export class FanoutClient {
     supportedFormats: ExportFormat[];
     localIndexDocuments: number;
     enginesHealth: EngineHealthSnapshot[];
+    providerUsage: ReturnType<EngineRegistry["getUsage"]>;
     savings: SavingsMetrics;
   } {
     return {
@@ -1326,6 +1345,7 @@ export class FanoutClient {
       supportedFormats: [...this.settings.formats],
       localIndexDocuments: this.localIndex.size,
       enginesHealth: this.registry.getHealthSnapshots(),
+      providerUsage: this.registry.getUsage(),
       savings: this.getSavingsReport(),
     };
   }

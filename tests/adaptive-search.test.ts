@@ -1,0 +1,323 @@
+import { readFileSync } from "node:fs";
+import { DOMParser } from "linkedom";
+import { initExtensionApp } from "../extension/app.js";
+import { describe, expect, it, vi } from "vitest";
+import { FanoutClient, EngineRegistry, dispatchFanoutToolCall, EngineBlockedError } from "../src/index.js";
+import type { EngineDefinition, EngineId, FetchTransport, TransportRequest, RawEngineHit } from "../src/types.js";
+import { SqliteProviderUsage } from "../src/node.js";
+
+const opts = { deepReadTopN: 0, forceFresh: true };
+const account = { key: "fixture-secret-not-a-real-key", monthlyLimit: 1 };
+function fake(reply: (r: TransportRequest) => unknown) {
+  const requests: TransportRequest[] = [];
+  const transport: FetchTransport = {
+    name: "test", async request(r) {
+      requests.push(r);
+      const text = JSON.stringify(reply(r));
+      return {
+        ok: true, status: 200, statusText: "OK", finalUrl: r.url, headers: {}, text, contentType: "application/json",
+        truncated: false, byteLength: text.length, elapsedMs: 1
+      };
+    }
+  };
+  return { requests, transport };
+}
+
+const hit = (engine: EngineId, title: string, n = 1): RawEngineHit => ({
+  engine, title, url: "https://example.org/" + engine + "/" + n, category: "general", snippet: "", rank: n
+});
+const provider = (id: EngineId, search: EngineDefinition["search"]): EngineDefinition => ({
+  id, search, label: id, kind: "open_api", categories: ["general"], weight: 1, agentSafe: true, requiresKey: false, supportsSafeSearch: true
+});
+const empty = fake(() => ({ results: [] }));
+const basics: EngineId[] = ["duckduckgo", "duckduckgo_extra", "wikipedia", "wikidata", "brave", "mwmbl", "bing", "qwant", "mojeek", "tavily_keyless"];
+const providers = (f: (id: EngineId) => EngineDefinition["search"]) => basics.map(id => provider(id, f(id)));
+
+describe("adaptive general search", () => {
+  it("restricts archive matches to the quoted title to prevent incidental transcript matches", async () => {
+    const { transport, requests } = fake(() => ({ response: { docs: [{ identifier: "apollo11", title: "Apollo 11" }] } }));
+    const r = await new FanoutClient({ transport }).webSearch("Apollo 11", { ...opts, engines: "internet_archive" });
+    expect(new URL(requests[0]!.url).searchParams.get("q")).toBe('title:"Apollo 11"');
+    expect(r.results[0]?.url).toBe("https://archive.org/details/apollo11");
+  });
+  it("removes incidental keywords, routes travel to official results and respects overrides", async () => {
+    const calls: string[] = [];
+    const { transport } = fake(() => ({ results: [] }));
+    const client = new FanoutClient({
+      transport, extraEngines: providers(id => async () => {
+        calls.push(id);
+        return id === "bing" ? [hit(id, "JavaScript date hours"), hit(id, "Eiffel Tower on a postcard", 2),
+        hit(id, "Official Eiffel Tower opening hours", 3)] : [];
+      })
+    });
+    const r = await client.webSearch("Eiffel Tower opening hours", opts);
+    expect(r.enginesUsed).toContain("openstreetmap");
+    expect(r.enginesUsed).not.toContain("github");
+    expect(r.results.map(x => x.title)).toEqual(["Official Eiffel Tower opening hours", "Eiffel Tower on a postcard"]);
+    expect(calls.filter(x => x === "bing")).toHaveLength(1);
+    calls.length = 0;
+    await client.webSearch("Eiffel Tower opening hours", { ...opts, engines: "wikipedia" });
+    expect(calls).toEqual(["wikipedia"]);
+  });
+  it("uses backup after weak hits and shares provider cooldown across clients", async () => {
+    let blocked = 0;
+    const registry = new EngineRegistry(providers(id => async () => {
+      if (id === "brave") { blocked++; throw new EngineBlockedError(id, 429, "Throttled", 60000); }
+      return [hit(id, id === "bing" ? "Saturn V moon rocket" : "Saturn visible tonight")];
+    }));
+    for (const q of ["Saturn V", "Saturn V rocket"]) {
+      const client = new FanoutClient({ registry, transport: empty.transport });
+      const r = await client.webSearch(q, opts);
+      expect(r.results.map(x => x.engines)).toEqual([["bing"]]);
+    }
+    expect(blocked).toBe(1);
+    expect(registry.getHealthSnapshots().find(x => x.id === "brave")).toMatchObject({ healthy: false, totalErrors: 1 });
+  });
+  it("returns when enough independent matches arrive, aborts slow I/O and avoids backup requests", async () => {
+    const slow = vi.fn(), backup = vi.fn();
+    const client = new FanoutClient({
+      transport: empty.transport, extraEngines: providers(id => async (_, ctx) => {
+        if (id === "brave") return new Promise((_, reject) => ctx.signal!.addEventListener("abort", () => { slow(); reject(new Error("stop")); }));
+        if (id === "bing") backup();
+        return [hit(id, "red panda")];
+      })
+    });
+    const r = await client.webSearch("red panda", { ...opts, maxResults: 2 });
+    expect(r.results).toHaveLength(2);
+    expect(slow).toHaveBeenCalledOnce();
+    expect(backup).not.toHaveBeenCalled();
+    expect(client.registry.getHealthSnapshots().find(x => x.id === "brave")?.totalErrors).toBe(0);
+  });
+  it("never starts a fallback wave after caller cancellation", async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    const calls: string[] = [];
+    const client = new FanoutClient({
+      transport: empty.transport, extraEngines: providers(id => async (_, ctx) => {
+        calls.push(id); started();
+        return new Promise((_, reject) => ctx.signal!.addEventListener("abort", () => reject(new Error("done"))));
+      })
+    });
+    const pending = client.webSearch("red panda", { ...opts, signal: controller.signal });
+    await ready;
+    controller.abort(new Error("user cancelled"));
+    await expect(pending).rejects.toThrow("user cancelled");
+    expect(calls).not.toContain("bing");
+  });
+  it("parses the nested Mwmbl response and rejects an unavailable envelope", async () => {
+    let reply: unknown = { results: [{ title: "A subject", url: "https://example.org", content: "One" }] };
+    const client = new FanoutClient({ transport: fake(() => reply).transport });
+    const search = () => client.webSearch("subject", { ...opts, engines: "mwmbl" });
+    expect((await search()).results[0].snippet).toBe("One");
+    expect((await search()).engineOutcomes[0].skippedReason).toBe("circuit_open");
+    reply = {};
+    const retry = await new FanoutClient({ transport: client.transport }).webSearch("subject", { ...opts, engines: "mwmbl" });
+    expect(retry.engineOutcomes[0].error).toMatch(/Missing API/);
+  });
+});
+
+describe("visible results and fallback behavior", () => {
+  it("shows provider counts and thumbnail in the extension without starting a second search", async () => {
+    const html = readFileSync("extension/app.html", "utf8");
+    const doc = new DOMParser().parseFromString(html, "text/html") as unknown as Document;
+    const { transport, requests } = fake(() => ({ results: [{ title: "Test photo", url: "https://example.org/1.jpg", thumbnail: "https://example.org/tn.jpg" }] }));
+    const client = new FanoutClient({ transport });
+    initExtensionApp(doc, client);
+    (doc.getElementById("search-query") as HTMLInputElement).value = "Test photo";
+    (doc.getElementById("search-engines") as HTMLInputElement).value = "openverse";
+    (doc.getElementById("search-deep") as HTMLInputElement).checked = false;
+    doc.getElementById("search-form")!.dispatchEvent(new doc.defaultView!.Event("submit"));
+    await vi.waitFor(() => expect(doc.querySelector("#health-rows")?.textContent).toContain("openverse"));
+    expect(doc.querySelector("#hits-container img")?.getAttribute("src")).toBe("https://example.org/tn.jpg");
+    expect(requests).toHaveLength(1);
+  });
+  it("deduplicates the same Wikimedia file across direct upload and Special:FilePath views", async () => {
+    const { transport } = fake(r => r.url.includes("wbsearchentities") ? { search: [{ id: "Q2", label: "Canon EOS R" }] } :
+      r.url.includes("wbgetclaims") ? { claims: { P18: [{ mainsnak: { datavalue: { value: "Camera.jpg" } } }] } } :
+        {
+          query: {
+            pages: [{
+              title: "File:Camera.jpg", imageinfo: [{
+                mime: "image/jpeg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Camera.jpg",
+                url: "https://upload.wikimedia.org/a/Camera.jpg"
+              }]
+            }]
+          }
+        });
+    const r = await new FanoutClient({ transport }).webSearch("Canon EOS R", { ...opts, engines: "wikidata_images,wikicommons_images" });
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0].engines.sort()).toEqual(["wikicommons_images", "wikidata_images"]);
+  });
+  it("uses publisher links instead of Bing tracking URLs and still filters private destinations", async () => {
+    const links = ["https://journal.example.org/story", "http://127.0.0.1/test"];
+    const { transport } = fake(() => ({}));
+    transport.request = async req => {
+      const text = "<rss><channel>" + links.map(link => "<item><title>Breaking news</title><link>https://www.bing.com/news/apiclick.aspx?url=" + encodeURIComponent(link) + "</link></item>").join("") + "</channel></rss>";
+      return { ok: true, status: 200, statusText: "OK", headers: {}, finalUrl: req.url, contentType: "application/xml", text, truncated: false, byteLength: text.length, elapsedMs: 1 };
+    };
+    const client = await FanoutClient.create({ transport });
+    const r = await client.webSearch("breaking news", { ...opts, engines: "bing_news" });
+    expect(r.results.map(hit => hit.url)).toEqual([links[0]]);
+  });
+  it("retains completed matches when a provider ignores the deadline", async () => {
+    const client = new FanoutClient({
+      transport: empty.transport, extraEngines: providers(id => async () => {
+        if (id === "brave") return new Promise(() => { });
+        return id === "bing" ? [hit(id, "Saturn V")] : [];
+      })
+    });
+    const r = await client.webSearch("Saturn V", { ...opts, timeoutMs: 100 });
+    expect(r.results.map(x => x.title)).toEqual(["Saturn V"]);
+    expect(r.engineOutcomes.find(o => o.engine === "brave")?.skippedReason).toBe("stopped");
+  });
+});
+
+describe("image lookup", () => {
+  it("keeps museum artist names and exact scientific names searchable in image results", async () => {
+    const { transport } = fake(r => {
+      if (r.url.includes("api.artic.edu")) return { data: [
+        { title: "Water Lilies", artist_display: "Claude Monet\nFrench", id: 1, image_id: "abc", is_public_domain: true },
+        { title: "Water Lilies", artist_display: "Another Painter", id: 2, image_id: "def", is_public_domain: true }
+      ] };
+      if (r.url.includes("api.inaturalist.org")) return { results: [
+        { id: 3, name: "Ailurus fulgens", preferred_common_name: "Red Panda",
+          default_photo: { medium_url: "https://example.org/panda.jpg", license_code: "cc-by" } }
+      ] };
+      return { results: [] };
+    });
+    const client = new FanoutClient({ transport });
+    const pictures = { ...opts, preset: "images" as const };
+    const paintings = await client.webSearch("Monet water lilies", pictures);
+    expect(paintings.results.map(x => x.title)).toEqual(["Water Lilies — Claude Monet"]);
+    const animal = await client.webSearch("Ailurus fulgens", pictures);
+    expect(animal.results.map(x => x.title)).toEqual(["Ailurus fulgens"]);
+  });
+  it("preserves the subject and excludes similarly named models and celebrations", async () => {
+    const { transport, requests } = fake(r => {
+      if (r.url.startsWith("https://images-api.nasa.gov/")) return {
+        collection: {
+          items:
+            ["Apollo 11 50th Anniversary", "Apollo 12", "Apollo 11 spacecraft"].map((title, i) => ({
+              data: [{ title, nasa_id: "im" + i }], links: [{ href: "https://example.org/" + i + ".jpg" }]
+            }))
+        }
+      };
+      return { results: [] };
+    });
+    const client = new FanoutClient({ transport });
+    const r = await client.webSearch("Show me images of Apollo 11", opts);
+    expect(requests.some(r => new URL(r.url).searchParams.get("q") === "Apollo 11")).toBe(true);
+    expect(r.results.map(x => x.mediaUrl)).toEqual(["https://example.org/2.jpg"]);
+    expect(r.formattedOutput).toContain("https://example.org/2.jpg");
+  });
+  it("rejects a surname and a town when Commons only matches the last word", async () => {
+    const { transport } = fake(r => r.url.includes("commons.wikimedia") ? {
+      query: {
+        pages:
+          ["יצחק שמש", "בית שמש", "שמש בשקיעה"].map((title, index) => ({
+            index, title: "File:" + title + ".jpg",
+            imageinfo: [{ mime: "image/jpeg", descriptionurl: "https://example.org/" + index, url: "https://example.org/" + index + ".jpg" }]
+          }))
+      }
+    } : { results: [] });
+    const c = new FanoutClient({ transport });
+    const r = await c.webSearch("שמש", { ...opts, preset: "images" });
+    expect(r.results.map(x => x.title)).toEqual(["שמש בשקיעה"]);
+  });
+  it("uses the exact Wikidata item, excludes deprecated claims and keeps links distinct", async () => {
+    const { requests, transport } = fake(r => r.url.includes("wbsearchentities") ?
+      { search: [{ id: "Q1", label: "Canon EOS R System" }, { id: "Q2", label: "Canon EOS R" }] } :
+      { claims: { P18: ["Wrong.jpg", "Camera.jpg"].map((value, i) => ({ rank: i ? "normal" : "deprecated", mainsnak: { datavalue: { value } } })) } });
+    const r = await new FanoutClient({ transport }).webSearch("Canon EOS R", { ...opts, engines: "wikidata_images" });
+    expect(requests[1].url).toContain("entity=Q2");
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0].mediaUrl).toContain("Camera.jpg");
+    expect(r.results[0].url).toContain("/wiki/File:");
+  });
+  it("only contacts strict-capable providers even on fallback", async () => {
+    const { requests, transport } = fake(() => ({ results: [{ title: "Saturn V", url: "https://example.org/1.jpg", mature: true }] }));
+    const r = await new FanoutClient({ transport }).webSearch("Saturn V", { ...opts, preset: "images", safeSearch: true });
+    expect(r.results).toHaveLength(0);
+    expect(requests.map(r => new URL(r.url).hostname).sort()).toEqual(["api.openverse.org", "lite.qwant.com", "www.bing.com", "www.google.com"]);
+    const strict = requests.map(r => new URL(r.url).searchParams);
+    for (const [name, value] of [["mature", "false"], ["s", "2"], ["adlt", "strict"], ["safe", "active"]]) {
+      expect(strict.some(params => params.get(name) === value)).toBe(true);
+    }
+  });
+  it("allows the MCP tool to request the image preset", async () => {
+    const client = new FanoutClient({ transport: fake(() => ({ results: [{ title: "Water lily", url: "https://example.org/flower.jpg" }] })).transport });
+    const output = await dispatchFanoutToolCall(client, "web_search", { query: "Water lily", preset: "images" });
+    expect(output).toContain("flower.jpg");
+  });
+});
+
+describe("opt-in providers and metering", () => {
+  it("never enables credentials implicitly and refuses keys without accounting", async () => {
+    const c = new FanoutClient();
+    await expect(c.webSearch("topic", { engines: "exa" })).rejects.toThrow(/Unknown engine/);
+    expect(() => new FanoutClient({ providers: { accounts: { exa: account } } })).toThrow(/usage store/);
+  });
+  it("reserves a single shared Brave allowance before concurrent web and image requests", async () => {
+    const usage = new SqliteProviderUsage(":memory:");
+    try {
+      const { requests, transport } = fake(() => ({ web: { results: [] }, results: [] }));
+      const clients = [1, 2].map(() => new FanoutClient({ transport, providers: { accounts: { brave: account }, usage } }));
+      const result = await Promise.all(clients.map((c, i) => c.webSearch("red panda", { ...opts, engines: i ? "brave_api_images" : "brave_api" })));
+      expect(requests).toHaveLength(1);
+      expect(result.filter(r => r.engineOutcomes[0].ok)).toHaveLength(1);
+      expect(clients[0].getStatus().providerUsage[0]).toMatchObject({ used: 1, limit: 1 });
+      expect(requests[0].headers?.["X-Subscription-Token"]).toBe(account.key);
+      expect(() => requests[0].onRedirectHop!("https://example.org", 1)).toThrow();
+      expect(usage.reserve("brave", "2035-07", 1)).toBe(true);
+      expect(usage.reserve("brave", "2035-07", 1)).toBe(false);
+      expect(usage.reserve("brave", "2035-08", 1)).toBe(true);
+    } finally { usage.close(); }
+  });
+  it("redacts transport errors and counts failed requests", async () => {
+    const usage = new SqliteProviderUsage(":memory:");
+    try {
+      const { transport, requests } = fake(r => { throw new Error(r.url) });
+      const c = new FanoutClient({ transport, providers: { usage, accounts: { pixabay: account } } });
+      for (let i = 0; i < 2; i++) {
+        const r = await c.webSearch("topic", { ...opts, engines: "pixabay" });
+        expect(r.engineOutcomes[0].ok).toBe(false);
+        expect(JSON.stringify([r, c.getStatus()])).not.toContain(account.key);
+      }
+      expect(requests).toHaveLength(1);
+    } finally { usage.close(); }
+  });
+  it.each(["exa", "tavily", "pexels", "pixabay", "brave_api_images"] as const)("maps %s records to results", async id => {
+    const usage = new SqliteProviderUsage(":memory:");
+    const url = "https://example.org/page", title = "Porcupine", pic = url + ".jpg";
+    const { requests, transport } = fake(() => ({
+      results: [{ title, url, properties: { url: pic } }],
+      photos: [{ url, alt: title, src: { large: pic } }], hits: [{ pageURL: url, tags: title, webformatURL: pic }]
+    }));
+    try {
+      const c = new FanoutClient({ transport, providers: { usage, accounts: { [id === "brave_api_images" ? "brave" : id]: account } } });
+      const run = () => c.webSearch(title, { ...opts, engines: id });
+      const r = await run();
+      expect(r.results[0]).toMatchObject({ title, url });
+      if (id === "exa" || id === "tavily") {
+        expect(requests[0].method).toBe("POST");
+        expect(JSON.parse(requests[0].body!)).toMatchObject(id === "exa" ? { type: "lite" } : { search_depth: "basic" });
+      } else expect(r.results[0].mediaUrl).toBe(pic);
+      if (id === "pixabay") expect((await run()).results[0].mediaUrl).toBe(pic);
+      expect(requests).toHaveLength(1);
+    } finally { usage.close(); }
+  });
+  it("restricts SearXNG to operator-selected engines and surfaces partial responses", async () => {
+    const { transport, requests } = fake(() => ({
+      results: [{ title: "Cat", url: "https://example.org", img_src: "https://example.org/cat.jpg" }],
+      unresponsive_engines: [["other", "timeout"]]
+    }));
+    const c = new FanoutClient({ transport, providers: { searxng: { endpoint: "https://search.example.org", imageEngines: ["brave.images", "wikicommons.images"] } } });
+    const r = await c.webSearch("cat", { ...opts, engines: "searxng_images" });
+    expect(new URL(requests[0].url).searchParams.get("engines")).toBe("brave.images,wikicommons.images");
+    expect(r.results[0].mediaUrl).toContain("cat.jpg");
+    expect(r.engineOutcomes[0].partialFailure).toBe(true);
+    await c.webSearch("!google cat", { ...opts, engines: "searxng_images" });
+    expect(requests).toHaveLength(1);
+  });
+});

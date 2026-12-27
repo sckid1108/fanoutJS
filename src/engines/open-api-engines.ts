@@ -290,6 +290,7 @@ export async function fetchProviderJson<T>(
     timeoutMs: ctx.timeoutMs,
     headers: {
       Accept: "application/json",
+      "User-Agent": "fanoutJS/1.1.6 (+https://github.com/sckid1108/fanoutJS)",
       ...headers,
     },
   });

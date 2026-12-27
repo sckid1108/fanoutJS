@@ -4,9 +4,9 @@
 
 # `fanoutJS` (`@argon/fanout-js`)
 
-[![Version](https://img.shields.io/badge/version-1.1.5-0f5bd8.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.6-0f5bd8.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-116336.svg)](./LICENSE)
-[![Zero API Keys](https://img.shields.io/badge/Search%20Engines-41%20Zero--Key-0b43a0.svg)](#1-41-zero-api-key-search-engines)
+[![Zero API Keys](https://img.shields.io/badge/Search%20Engines-60%20Zero--Key-0b43a0.svg)](#1-60-zero-api-key-search-engines)
 [![MCP Server](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-3730a3.svg)](#4-model-context-protocol-stdio-mcp-server--fanout-mcp--cli-diagnostics)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tenuvahdesigns-FFDD00.svg?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/tenuvahdesigns)
 
@@ -23,11 +23,20 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 
 ## Key Capabilities
 
-### 1. 41 Zero-API-Key Search Engines
-Every built-in provider runs with `requiresKey: false`:
+### 1. 60 Zero-API-Key Search Engines
+The default registry runs without user credentials.
+- **19 new keyless adapters** include `mwmbl`, `wiby`, `openlibrary`, `wikivoyage`, `wikibooks`, `wikiquote`, `wikisource`, `wikispecies`, `wikiversity`, `wiktionary`, `internet_archive`, `europe_pmc`, `tavily_keyless`, `wikidata_images`, `wikicommons_images`, `nasa_images`, `inaturalist`, `artic`, `openverse`.
 - **22 Zero-Key Open APIs & Feeds**: `wikipedia`, `wikidata`, `duckduckgo`, `marginalia` (v2 `API-Key: public` + v1 fallback), `arxiv`, `pubmed`, `crossref`, `openalex`, `stackoverflow`, `stackexchange`, `reddit`, `hackernews`, `github`, `gitlab`, `openstreetmap`, `wikinews`, `peertube`, `npm`, `crates`, `docker_hub`, `mdn`, `archlinux`.
 - **19 Zero-Key General Web, News, Images, Video & Package Scrapers (`DOMParser`)**: `duckduckgo_extra`, `mojeek`, `brave`, `google`, `bing`, `startpage`, `qwant`, `yahoo`, `yandex`, `google_news`, `bing_news`, `yahoo_news`, `google_images`, `bing_images`, `qwant_images`, `unsplash`, `youtube_noapi`, `vimeo`, `pypi`.
-- **Burst-Safe Agent Preset & Provider Empty-SERP Verification**: Defaults to the 14-engine `agent` preset (combining resilient public JSON/XML APIs with independent indices like Marginalia, Mojeek, DuckDuckGo, and Brave), backed by per-engine circuit breakers, Stack Exchange `backoff` tracking, structural anti-bot challenge detection, and provider-specific empty-SERP verification so maintenance pages never erase valid cached results.
+- Adaptive search selects sources by intent, limits weak matches, and uses backup engines if useful results are scarce or slow. Explicit engine lists and category filters stay within the requested scope. Use `adaptive: false` for the static presets.
+
+```ts
+const client = await FanoutClient.create()
+const web = await client.webSearch("Eiffel Tower opening hours")
+const images = await client.webSearch("Saturn V", { preset: "images" })
+```
+
+See [provider configuration, budgets and verification](docs/provider-guide.md) and the [249-entry SearXNG review](docs/searxng-review.md).
 
 ### 2. Full-Page Markdown Reader (`webFetch`)
 - Passes URLs through `DOMParser` (`window.DOMParser` in browsers/WebView2 or `linkedom` in Node.js) -> relative-URL normalization -> pre-Readability code-fence language preservation -> `@mozilla/readability` (with semantic `<main>`/`<article>` fallback when technical tables or code blocks would be lost) -> `turndown` + `turndown-plugin-gfm`.
@@ -244,7 +253,7 @@ for (const call of completion.choices[0]?.message?.tool_calls ?? []) {
 ## Using `fanoutJS` with TinyJS (`txiki.js` + WebView2 Desktop Apps)
 
 TinyJS apps have a split architecture that pairs naturally with `fanoutJS` **without needing a browser extension**:
-- **Backend (`src/backend/main.js` on `txiki.js`)**: Has native OS `fetch()` with **zero CORS blocks** across all 41 engines and arbitrary domains, plus `tjs:sqlite` (note: `txiki.js` is not Node.js, so avoid Node `fs`/`Buffer` imports in backend code).
+- **Backend (`src/backend/main.js` on `txiki.js`)**: Has native OS `fetch()` with **zero CORS blocks** across all 60 engines and arbitrary domains, plus `tjs:sqlite` (note: `txiki.js` is not Node.js, so avoid Node `fs`/`Buffer` imports in backend code).
 - **Frontend (`src/frontend/index.html` on WebView2)**: Has native Chromium `window.DOMParser` and WebGPU (`WebLLM`).
 
 The cleanest TinyJS integration runs `FanoutClient` in **WebView2** (using native `window.DOMParser`, `@mozilla/readability`, and `turndown`) while delegating raw HTTP `fetch()` calls over `tiny.api.call(...)` to `txiki.js`.
@@ -529,13 +538,13 @@ const res = await fanout.webSearch("WebGPU compute shaders", {
 
 ## Documentation & Engine Reference
 
-- **Interactive Single-Page Architecture Reference**: Open [`docs/fanoutjs-docs.html`](./docs/fanoutjs-docs.html) in any browser for interactive dark/light inline SVG system diagrams, live searchable 41-engine catalog filters, subsystem/algorithmic analysis, and SearXNG/RustXNG comparison tables.
+- **Interactive Single-Page Architecture Reference**: Open [`docs/fanoutjs-docs.html`](./docs/fanoutjs-docs.html) in any browser for interactive dark/light inline SVG system diagrams, live searchable 60-engine catalog filters, subsystem/algorithmic analysis, and SearXNG/RustXNG comparison tables.
 - **Autonomous LLM Coding Agent Specification**: Feed [`docs/fanoutjs-llm.md`](./docs/fanoutjs-llm.md) directly to AI coding agents (Claude, Gemini, Cursor, Antigravity, Codex) for anti-hallucination rules, exact TypeScript/tool schemas, and error-recovery contracts.
 - **SearXNG vs. RustXNG vs. `fanoutJS` Architecture Comparison**: See [`COMPARISON.md`](./COMPARISON.md) for a deep technical matrix across deployment footprints, licensing (`MIT` vs `AGPL-3.0-or-later`), scraping/crawling pipelines, local Tantivy/BM25 indexing, SSRF models, and MCP transports.
 - **Presets (`options.preset`)**:
-  - `"agent"` *(default — 14 engines)*: `wikipedia`, `wikidata`, `duckduckgo`, `duckduckgo_extra`, `marginalia`, `mojeek`, `brave`, `hackernews`, `stackoverflow`, `reddit`, `github`, `mdn`, `arxiv`, `openalex`.
-  - `"open_apis"` *(22 official JSON/XML/OpenSearch zero-key APIs — zero HTML scraping)*.
-  - `"general"`, `"dev"`, `"science"`, `"packages"`, `"news"`, `"media"`, `"all"` (all 41 zero-key engines).
+  - `"agent"` (default) and `"general"` use adaptive routing.
+  - `"images"` matches image captions against the requested subject and returns direct media links.
+  - `"open_apis"`, `"dev"`, `"science"`, `"packages"`, `"news"`, `"media"` and `"all"` select static sets. The default registry has 60 keyless engines.
 - **Export Formats (`options.format`)**: `"markdown"`, `"json"`, `"html"`, `"csv"`, `"rss"`.
 
 ---

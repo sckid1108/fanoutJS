@@ -380,8 +380,15 @@ function parseRssSearchResults(
 
   for (const item of items) {
     const title = (item.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim();
-    const link = pickSyndicationItemLink(item, baseUrl);
+    let link = pickSyndicationItemLink(item, baseUrl);
     if (!link) continue;
+    if (engineId === "bing_news") {
+      const target = new URL(link);
+      if (target.hostname === "www.bing.com" && target.pathname === "/news/apiclick.aspx") {
+        // The registry validates the decoded publisher URL before fusion or reading.
+        link = target.searchParams.get("url") || link;
+      }
+    }
     const descRaw = item.querySelector("description, summary")?.textContent ?? "";
     const snippet = descRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const pubDate = item.querySelector("pubDate, published, updated")?.textContent?.trim();

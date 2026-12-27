@@ -239,15 +239,16 @@
               required
             />
             <select id="search-preset" title="Zero-key engine preset">
-              <option value="agent" selected>Preset: Agent Burst-Safe (Recommended)</option>
+              <option value="agent" selected>Preset: Adaptive agent</option>
               <option value="open_apis">Preset: Zero-Key Open APIs Only</option>
               <option value="general">Preset: General Web</option>
               <option value="dev">Preset: Dev &amp; Code</option>
               <option value="science">Preset: Science (arXiv/PubMed/OpenAlex)</option>
               <option value="packages">Preset: Packages (npm/PyPI/crates/Docker)</option>
               <option value="news">Preset: News Feeds</option>
+              <option value="images">Preset: Image search</option>
               <option value="media">Preset: Images &amp; Video</option>
-              <option value="all">Preset: All 41 Engines</option>
+              <option value="all">Preset: All 60 keyless engines</option>
             </select>
             <button class="primary-btn" id="search-submit" type="submit">Fan-Out Search</button>
           </div>
@@ -288,6 +289,16 @@
         </form>
       </section>
 
+      <details class="card" id="health-panel">
+        <summary>Provider health</summary>
+        <p id="health-summary">Run a search to see availability and response times.</p>
+        <div style="max-height:18rem;overflow:auto">
+          <table style="width:100%;font-size:.88rem;text-align:left">
+            <thead><tr><th>Engine</th><th>Last result</th><th>Calls</th><th>Errors</th><th>Mean</th><th>Retry after</th></tr></thead>
+            <tbody id="health-rows"></tbody>
+          </table>
+        </div>
+      </details>
       <section class="card" id="results-panel">
         <div class="row" style="justify-content: space-between; margin-bottom: 10px">
           <div id="status-line" style="color: var(--muted); font-size: 0.88rem">

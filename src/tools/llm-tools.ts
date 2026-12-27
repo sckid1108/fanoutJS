@@ -110,6 +110,7 @@ export const FANOUT_LLM_TOOLS = [
             type: "string",
             description: "Search query or factual question.",
           },
+          preset: { type:"string", enum:Object.keys(ENGINE_PRESETS), description:"Use images to look up pictures. Default agent selects sources by query." },
           engines: {
             type: "string",
             description:
@@ -398,7 +399,7 @@ export const FANOUT_LLM_TOOLS = [
           },
           preset: {
             type: "string",
-            enum: ["agent", "general", "science", "dev", "news", "media", "packages", "open_apis", "all"],
+            enum: ["agent", "general", "science", "dev", "news", "media", "images", "packages", "open_apis", "all"],
             description: "Optional engine preset to check.",
           },
           canary_query: {
@@ -478,6 +479,7 @@ export async function dispatchFanoutToolCall(
 
     const res = await client.webSearch(args.query, {
       engines,
+      preset: parsePresetToolArg(args.preset),
       maxOutputTokens:
         explicitBudget ?? (!fullResults ? client.settings.ranker.maxOutputTokens : undefined),
       freshness,

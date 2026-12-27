@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>fanoutJS (@argon/fanout-js v1.1.5) — Architecture, Code Analysis &amp; Technical Reference</title>
+  <title>fanoutJS (@argon/fanout-js v1.1.6) — Architecture, Code Analysis &amp; Technical Reference</title>
   <link rel="icon" type="image/png" href="./assets/fanoutjs-icon.png" />
   <style>
     :root {
@@ -859,7 +859,7 @@
         <img src="./assets/fanoutjs-icon.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;object-fit:cover" />
       </span>
       <span class="brand-title">fanoutJS Technical Reference</span>
-      <span class="version-pill">@argon/fanout-js v1.1.5</span>
+      <span class="version-pill">@argon/fanout-js v1.1.6</span>
     </div>
 
     <div class="topbar-controls">
@@ -915,7 +915,7 @@
       <div class="nav-group-label">System Breakdown</div>
       <ul class="toc-list">
         <li><a class="toc-link" href="#subsystems">What Each Piece Does</a></li>
-        <li><a class="toc-link" href="#engine-catalog">41 Zero-Key Engine Catalog</a></li>
+        <li><a class="toc-link" href="#engine-catalog">60 Zero-Key Engine Catalog</a></li>
         <li><a class="toc-link" href="#security-model">SSRF &amp; RFC 9309 Guards</a></li>
       </ul>
 
@@ -940,17 +940,17 @@
           <div style="flex:1;min-width:260px">
             <h1 style="margin-top:0">fanoutJS Library Documentation</h1>
             <p style="margin-bottom:0">
-              <code>fanoutJS</code> (<code>@argon/fanout-js</code> v1.1.5) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
+              <code>fanoutJS</code> (<code>@argon/fanout-js</code> v1.1.6) is an embeddable, pure-TypeScript metasearch, full-page extraction, bounded documentation crawler, local full-text search index, and context-compression engine built for autonomous LLM agents, desktop WebView2 apps, browser extensions, and CLI tools.
             </p>
           </div>
         </div>
         <p>
-          Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 41 search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
+          Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 60 default search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
         </p>
 
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 1.1.5</span>
-          <span class="meta-item"><strong>Search Providers:</strong> 41 (100% zero-key)</span>
+          <span class="meta-item"><strong>Version:</strong> 1.1.6</span>
+          <span class="meta-item"><strong>Search Providers:</strong> 60 keyless plus optional adapters</span>
           <span class="meta-item"><strong>Core Source:</strong> 30 TS modules</span>
           <span class="meta-item"><strong>MV3 Extension:</strong> 6 files</span>
           <span class="meta-item"><strong>MCP Protocol:</strong> 2024-11-05 → 2025-11-25</span>
@@ -977,7 +977,7 @@
           <code>fanoutJS</code> unifies six capabilities that normally require separate services (a metasearch server, an HTML readability microservice, a documentation crawler, a local vector/BM25 store, a security proxy, and an MCP wrapper) into one isomorphic TypeScript package:
         </p>
         <ul>
-          <li><strong>Zero-Key Multi-Engine Metasearch &amp; Reciprocal Rank Fusion (<code>webSearch</code>):</strong> Queries up to 41 public JSON/XML/OpenSearch APIs and HTML search engines concurrently without API keys, unwraps tracking redirects, deduplicates canonical URLs (preserving SPA hash routes like <code>#/install</code> vs <code>#/billing</code>), and fuses rankings with weighted RRF plus a multi-engine consensus boost.</li>
+          <li><strong>Zero-Key Multi-Engine Metasearch &amp; Reciprocal Rank Fusion (<code>webSearch</code>):</strong> Queries up to 60 public JSON/XML/OpenSearch APIs and HTML search engines concurrently without API keys, unwraps tracking redirects, deduplicates canonical URLs (preserving SPA hash routes like <code>#/install</code> vs <code>#/billing</code>), and fuses rankings with weighted RRF plus a multi-engine consensus boost.</li>
           <li><strong>Full-Page Reader (<code>webFetch</code>):</strong> Parses HTML, Atom/RSS, JSON, and XML responses via <code>DOMParser</code> (native in browsers/WebView2, <code>linkedom</code> in Node), preserves syntax-highlighted code language hints prior to Readability cleanup, extracts main content via <code>@mozilla/readability</code> (with semantic fallback when Readability would drop dense tables or multi-block code), and renders clean GitHub-Flavored Markdown via <code>turndown</code> + <code>turndown-plugin-gfm</code>.</li>
           <li><strong>Query-Focused Okapi BM25 Compression:</strong> Splits Markdown into heading-scoped sentence and atomic code/table units, scores passages with a Unicode- and CJK-bigram-aware Okapi BM25 ranker, and enforces a strict output-token ceiling (on complete UTF-16 code-point boundaries) structurally <em>before</em> serializing Markdown, JSON, HTML, CSV, or RSS 2.0 XML.</li>
           <li><strong>Site Mapping &amp; Hard-Bounded BFS Crawling (<code>webMap</code> &amp; <code>webCrawl</code>):</strong> Discovers site structure from live DOM links (including <code>&lt;nav&gt;</code> sidebars before Readability strips them) merged with <code>/robots.txt</code> <code>Sitemap:</code> directives and <code>/sitemap.xml</code>, then crawls within strict <code>maxPages</code>, <code>maxDepth</code>, <code>maxAttempts</code>, <code>maxQueueSize</code>, and <code>maxDurationMs</code> bounds with final-URL scope and deduplication guards.</li>
@@ -1007,7 +1007,7 @@
 
           <div class="diagram-stage">
             <svg id="archSvg" class="arch-svg" viewBox="0 0 1140 810" role="img" aria-labelledby="archSvgTitle archSvgDesc" xmlns="http://www.w3.org/2000/svg">
-              <title id="archSvgTitle">fanoutJS v1.1.5 5-Tier System Architecture Block Diagram</title>
+              <title id="archSvgTitle">fanoutJS v1.1.6 5-Tier System Architecture Block Diagram</title>
               <desc id="archSvgDesc">Layered block diagram showing Caller Surfaces, Orchestration &amp; Config, Security Perimeter &amp; Causal Cache, Search/Reader/Crawler/Index Engines, and 5-Format Budgeted Exporters.</desc>
               <defs>
                 <marker id="arrowHead" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
@@ -1094,8 +1094,8 @@
               <text x="32" y="514" class="svg-lane-title">TIER 4 · SEARCH FAN-OUT, FUSION, EXTRACTION, BOUNDED CRAWLING &amp; LOCAL BM25 INDEX</text>
 
               <rect x="32" y="528" width="252" height="102" rx="9" class="svg-box-ok"></rect>
-              <text x="158" y="553" text-anchor="middle" class="svg-title">41 Zero-Key Providers</text>
-              <text x="158" y="575" text-anchor="middle" class="svg-sub">22 Open JSON/XML/Atom APIs</text>
+              <text x="158" y="553" text-anchor="middle" class="svg-title">60 Zero-Key Providers</text>
+              <text x="158" y="575" text-anchor="middle" class="svg-sub">41 Open JSON/XML/Atom APIs</text>
               <text x="158" y="595" text-anchor="middle" class="svg-sub">19 DOM Scrapers · Circuit Breakers</text>
               <text x="158" y="614" text-anchor="middle" class="svg-note">EngineRegistry (requiresKey: false)</text>
 
@@ -1176,7 +1176,7 @@
 
               <rect x="798" y="18" width="152" height="52" rx="8" class="svg-box-ok"></rect>
               <text x="874" y="41" text-anchor="middle" class="svg-title">EngineRegistry</text>
-              <text x="874" y="59" text-anchor="middle" class="svg-sub">41 Zero-Key Adapters</text>
+              <text x="874" y="59" text-anchor="middle" class="svg-sub">60 Zero-Key Adapters</text>
 
               <rect x="976" y="18" width="144" height="52" rx="8" class="svg-box-ok"></rect>
               <text x="1048" y="41" text-anchor="middle" class="svg-title">Reader + BM25</text>
@@ -1296,11 +1296,11 @@
 
           <article class="subsystem-item" data-searchable>
             <div class="subsystem-head">
-              <h3>Engine Registry, Circuit Breakers &amp; 41 Zero-Key Adapters</h3>
+              <h3>Engine Registry, Circuit Breakers &amp; 60 Zero-Key Adapters</h3>
               <span class="subsystem-files">src/engines/{engine-registry,open-api-engines,code-pkg-engines,scraper-engines}.ts</span>
             </div>
             <p>
-              Manages 22 public JSON/XML/OpenSearch adapters and 19 DOM-parsed HTML scraper adapters—all with <code>requiresKey: false</code>. Shares HTTP status and truncation guards across adapters, enforces provider-specific empty-SERP verification (<code>assertAuthoritativeHtmlEmptySerp</code> so HTTP 200 maintenance pages or changed DOM selectors never erase valid cached hits), detects YouTube parser failures vs genuine empty results, flags GitHub <code>incomplete_results: true</code> partial responses, and isolates custom adapter closures via per-runtime nonces.
+              Manages 41 public JSON/XML/OpenSearch adapters and 19 DOM-parsed HTML scraper adapters—all with <code>requiresKey: false</code>. Shares HTTP status and truncation guards across adapters, enforces provider-specific empty-SERP verification (<code>assertAuthoritativeHtmlEmptySerp</code> so HTTP 200 maintenance pages or changed DOM selectors never erase valid cached hits), detects YouTube parser failures vs genuine empty results, flags GitHub <code>incomplete_results: true</code> partial responses, and isolates custom adapter closures via per-runtime nonces.
             </p>
           </article>
 
@@ -1387,18 +1387,18 @@
       </section>
 
       <section id="engine-catalog" data-searchable>
-        <h2>41 Zero-Key Engine Catalog</h2>
+        <h2>60 Zero-Key Engine Catalog</h2>
         <p>
-          Every built-in provider in <code>fanoutJS</code> operates with <code>requiresKey: false</code>. Use the controls below to filter engines by adapter kind, burst safety (<code>agent</code> preset), or upstream <code>safeSearch</code> support.
+          The default registry uses no credentials. See the <a href="provider-guide.md">provider guide</a> for adaptive routing, optional accounts and monthly limits. Use the controls below to filter engines by adapter kind, burst safety (<code>agent</code> preset), or upstream <code>safeSearch</code> support.
         </p>
 
         <div class="filter-bar" role="toolbar" aria-label="Filter search engines">
-          <button type="button" class="btn engine-filter-btn" data-efilter="all" aria-pressed="true">All (41)</button>
-          <button type="button" class="btn engine-filter-btn" data-efilter="agent" aria-pressed="false">Agent Preset (14)</button>
-          <button type="button" class="btn engine-filter-btn" data-efilter="open_api" aria-pressed="false">Open APIs (22)</button>
+          <button type="button" class="btn engine-filter-btn" data-efilter="all" aria-pressed="true">All (60)</button>
+          <button type="button" class="btn engine-filter-btn" data-efilter="agent" aria-pressed="false">Static agent list (14)</button>
+          <button type="button" class="btn engine-filter-btn" data-efilter="open_api" aria-pressed="false">Open APIs (41)</button>
           <button type="button" class="btn engine-filter-btn" data-efilter="scraper" aria-pressed="false">DOM Scrapers (19)</button>
-          <button type="button" class="btn engine-filter-btn" data-efilter="safesearch" aria-pressed="false">SafeSearch Capable (17)</button>
-          <span class="filter-count" id="engineCountLabel">Showing 41 of 41 engines</span>
+          <button type="button" class="btn engine-filter-btn" data-efilter="safesearch" aria-pressed="false">SafeSearch Capable (18)</button>
+          <span class="filter-count" id="engineCountLabel">Showing 60 of 60 engines</span>
         </div>
 
         <div class="table-wrap">
@@ -1483,7 +1483,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
             </thead>
             <tbody>
               <tr data-searchable><td><code>src/index.ts</code></td><td>Core Facade</td><td><code>FanoutClient</code> orchestrator, index-identity-scoped caching, hybrid local fusion, public re-exports, <code>FANOUT_VERSION</code>.</td></tr>
-              <tr data-searchable><td><code>src/types.ts</code></td><td>Type Contracts</td><td>All TypeScript interfaces across 41 <code>EngineId</code>s, search, reader, bounded crawler, local index, diagnostics, and caches.</td></tr>
+              <tr data-searchable><td><code>src/types.ts</code></td><td>Type Contracts</td><td>All TypeScript interfaces across 68 <code>EngineId</code>s, search, reader, bounded crawler, local index, diagnostics, and caches.</td></tr>
               <tr data-searchable><td><code>src/config/settings.ts</code></td><td>Configuration</td><td><code>ENGINE_PRESETS</code>, strict <code>parseSettingsYaml</code>, <code>validateFanoutSettings</code> numeric/integer range guards.</td></tr>
               <tr data-searchable><td><code>src/transport/fetch-transport.ts</code></td><td>Transport</td><td><code>NativeFetchTransport</code> Node connection-pinned DNS/IP adapter, manual redirect loop, opaque-redirect guard, streaming byte cap.</td></tr>
               <tr data-searchable><td><code>src/transport/extension-bridge.ts</code></td><td>Transport</td><td><code>ExtensionBridgeTransport</code> forwarding requests over Chrome MV3 runtime messaging.</td></tr>
@@ -1528,7 +1528,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
             <thead>
               <tr>
                 <th>Dimension</th>
-                <th>fanoutJS (<code>@argon/fanout-js</code> v1.1.5)</th>
+                <th>fanoutJS (<code>@argon/fanout-js</code> v1.1.6)</th>
                 <th>SearXNG</th>
                 <th>RustXNG</th>
               </tr>
@@ -1548,7 +1548,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
               </tr>
               <tr data-searchable>
                 <td><strong>Engine Footprint &amp; Key Policy</strong></td>
-                <td>41 curated engines, <strong>100% zero-API-key</strong>, defaulting to a 14-engine burst-safe <code>agent</code> preset mixing official JSON/XML APIs with independent crawlers (Marginalia, Mojeek, DDG, Brave).</td>
+                <td>60 default keyless engines, adaptive routing, optional metered API adapters and configurable SearXNG web and image connections.</td>
                 <td>240+ engines across general web, specialized regional sites, and optional API-key engines, designed primarily as a multi-user human privacy search portal.</td>
                 <td>Dozens of SearXNG-inspired upstream engines across web, news, academic, and developer sources with clean agent profiles.</td>
               </tr>
@@ -1647,7 +1647,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
         </div>
 
         <footer>
-          <span><code>@argon/fanout-js</code> v1.1.5 · <a href="https://github.com/sckid1108/fanoutJS" target="_blank" rel="noopener noreferrer">github.com/sckid1108/fanoutJS</a> · MIT License</span>
+          <span><code>@argon/fanout-js</code> v1.1.6 · <a href="https://github.com/sckid1108/fanoutJS" target="_blank" rel="noopener noreferrer">github.com/sckid1108/fanoutJS</a> · MIT License</span>
           <span>Companion Docs: <code>docs/fanoutjs-llm.md</code> · <a href="../COMPARISON.md"><code>COMPARISON.md</code></a> · <a href="https://www.buymeacoffee.com/tenuvahdesigns" target="_blank" rel="noopener noreferrer">Sponsor on Buy Me a Coffee (@tenuvahdesigns)</a></span>
         </footer>
       </section>
@@ -1655,49 +1655,68 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
   </div>
 
   <script>
-    // 1. Exact 41 Zero-Key Engine Catalog Data (verified directly from EngineRegistry.listDefinitions())
+    // 1. Exact 60 Zero-Key Engine Catalog Data (verified directly from EngineRegistry.listDefinitions())
     const ENGINE_CATALOG = [
-      { id: "wikipedia", label: "Wikipedia (Wikimedia API)", kind: "open_api", categories: "encyclopedia, general", weight: 1.15, agentSafe: true, safeSearch: false },
-      { id: "wikidata", label: "Wikidata Entities API", kind: "open_api", categories: "encyclopedia, general", weight: 0.95, agentSafe: true, safeSearch: false },
-      { id: "duckduckgo", label: "DuckDuckGo Instant Answers", kind: "open_api", categories: "general", weight: 1.10, agentSafe: true, safeSearch: true },
-      { id: "marginalia", label: "Marginalia Independent Web Index", kind: "open_api", categories: "general", weight: 1.05, agentSafe: true, safeSearch: true },
-      { id: "arxiv", label: "arXiv Preprints API", kind: "open_api", categories: "science", weight: 1.10, agentSafe: true, safeSearch: false },
-      { id: "pubmed", label: "PubMed (NCBI E-utilities)", kind: "open_api", categories: "science", weight: 1.05, agentSafe: true, safeSearch: false },
-      { id: "crossref", label: "Crossref Scholarly Works API", kind: "open_api", categories: "science", weight: 1.00, agentSafe: true, safeSearch: false },
-      { id: "openalex", label: "OpenAlex Scholarly Graph API", kind: "open_api", categories: "science", weight: 1.05, agentSafe: true, safeSearch: false },
-      { id: "stackoverflow", label: "StackOverflow Public API", kind: "open_api", categories: "it", weight: 1.15, agentSafe: true, safeSearch: false },
-      { id: "stackexchange", label: "StackExchange Network API", kind: "open_api", categories: "it, science", weight: 1.00, agentSafe: true, safeSearch: false },
-      { id: "reddit", label: "Reddit Public JSON Feed", kind: "open_api", categories: "general, news, it", weight: 1.00, agentSafe: true, safeSearch: true },
-      { id: "hackernews", label: "Hacker News (Algolia Open API)", kind: "open_api", categories: "it, news", weight: 1.05, agentSafe: true, safeSearch: false },
-      { id: "github", label: "GitHub Public Repositories API", kind: "open_api", categories: "it, packages", weight: 1.10, agentSafe: true, safeSearch: false },
-      { id: "gitlab", label: "GitLab Public Projects API", kind: "open_api", categories: "it, packages", weight: 0.95, agentSafe: true, safeSearch: false },
-      { id: "openstreetmap", label: "OpenStreetMap Nominatim API", kind: "open_api", categories: "maps", weight: 0.90, agentSafe: true, safeSearch: false },
-      { id: "wikinews", label: "Wikinews Open API", kind: "open_api", categories: "news", weight: 0.95, agentSafe: true, safeSearch: false },
-      { id: "peertube", label: "PeerTube (SepiaSearch Open API)", kind: "open_api", categories: "videos", weight: 0.95, agentSafe: true, safeSearch: true },
-      { id: "npm", label: "npm Registry Search API", kind: "open_api", categories: "packages, it", weight: 1.05, agentSafe: true, safeSearch: false },
-      { id: "pypi", label: "PyPI Python Package Index", kind: "scraper", categories: "packages, it", weight: 1.00, agentSafe: true, safeSearch: false },
-      { id: "crates", label: "crates.io Rust Registry API", kind: "open_api", categories: "packages, it", weight: 1.00, agentSafe: true, safeSearch: false },
-      { id: "docker_hub", label: "Docker Hub Repositories API", kind: "open_api", categories: "packages, it", weight: 0.95, agentSafe: true, safeSearch: false },
-      { id: "mdn", label: "MDN Web Docs Search API", kind: "open_api", categories: "it", weight: 1.15, agentSafe: true, safeSearch: false },
-      { id: "archlinux", label: "Arch Linux Wiki API", kind: "open_api", categories: "it", weight: 1.00, agentSafe: true, safeSearch: false },
-      { id: "duckduckgo_extra", label: "DuckDuckGo HTML/Lite Web", kind: "scraper", categories: "general", weight: 1.15, agentSafe: true, safeSearch: true },
-      { id: "mojeek", label: "Mojeek UK Independent Crawler", kind: "scraper", categories: "general", weight: 1.05, agentSafe: true, safeSearch: true },
-      { id: "brave", label: "Brave Web Search (HTML)", kind: "scraper", categories: "general", weight: 1.15, agentSafe: true, safeSearch: true },
-      { id: "google", label: "Google Web Search (HTML)", kind: "scraper", categories: "general", weight: 1.20, agentSafe: false, safeSearch: true },
-      { id: "bing", label: "Bing Web Search (HTML)", kind: "scraper", categories: "general", weight: 1.10, agentSafe: false, safeSearch: true },
-      { id: "startpage", label: "Startpage Web Search", kind: "scraper", categories: "general", weight: 1.05, agentSafe: false, safeSearch: false },
-      { id: "qwant", label: "Qwant Web Search", kind: "scraper", categories: "general", weight: 1.00, agentSafe: false, safeSearch: true },
-      { id: "yahoo", label: "Yahoo Web Search", kind: "scraper", categories: "general", weight: 1.00, agentSafe: false, safeSearch: true },
-      { id: "yandex", label: "Yandex Web Search", kind: "scraper", categories: "general", weight: 0.95, agentSafe: false, safeSearch: true },
-      { id: "google_news", label: "Google News (RSS Feed)", kind: "scraper", categories: "news", weight: 1.10, agentSafe: false, safeSearch: false },
-      { id: "bing_news", label: "Bing News (RSS / HTML)", kind: "scraper", categories: "news", weight: 1.05, agentSafe: false, safeSearch: true },
-      { id: "yahoo_news", label: "Yahoo News Search", kind: "scraper", categories: "news", weight: 1.00, agentSafe: false, safeSearch: true },
-      { id: "google_images", label: "Google Images (HTML)", kind: "scraper", categories: "images", weight: 0.90, agentSafe: false, safeSearch: true },
-      { id: "bing_images", label: "Bing Images (HTML Metadata)", kind: "scraper", categories: "images", weight: 0.95, agentSafe: false, safeSearch: true },
-      { id: "qwant_images", label: "Qwant Images (Lite HTML)", kind: "scraper", categories: "images", weight: 0.90, agentSafe: false, safeSearch: true },
-      { id: "unsplash", label: "Unsplash Public Photo Search", kind: "scraper", categories: "images", weight: 0.95, agentSafe: true, safeSearch: false },
-      { id: "youtube_noapi", label: "YouTube Search (No-API Scraper)", kind: "scraper", categories: "videos", weight: 1.00, agentSafe: false, safeSearch: false },
-      { id: "vimeo", label: "Vimeo Video Search", kind: "scraper", categories: "videos", weight: 0.90, agentSafe: false, safeSearch: false }
+      {"id":"wikipedia","label":"Wikipedia (Wikimedia API)","kind":"open_api","categories":"encyclopedia, general","weight":1.15,"agentSafe":true,"safeSearch":false},
+      {"id":"wikidata","label":"Wikidata Entities API","kind":"open_api","categories":"encyclopedia, general","weight":0.95,"agentSafe":true,"safeSearch":false},
+      {"id":"duckduckgo","label":"DuckDuckGo Instant Answers","kind":"open_api","categories":"general","weight":1.1,"agentSafe":true,"safeSearch":true},
+      {"id":"marginalia","label":"Marginalia Independent Web Index","kind":"open_api","categories":"general","weight":1.05,"agentSafe":true,"safeSearch":true},
+      {"id":"arxiv","label":"arXiv Preprints API","kind":"open_api","categories":"science","weight":1.1,"agentSafe":true,"safeSearch":false},
+      {"id":"pubmed","label":"PubMed (NCBI E-utilities)","kind":"open_api","categories":"science","weight":1.05,"agentSafe":true,"safeSearch":false},
+      {"id":"crossref","label":"Crossref Scholarly Works API","kind":"open_api","categories":"science","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"openalex","label":"OpenAlex Scholarly Graph API","kind":"open_api","categories":"science","weight":1.05,"agentSafe":true,"safeSearch":false},
+      {"id":"stackoverflow","label":"StackOverflow Public API","kind":"open_api","categories":"it","weight":1.15,"agentSafe":true,"safeSearch":false},
+      {"id":"stackexchange","label":"StackExchange Network API","kind":"open_api","categories":"it, science","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"reddit","label":"Reddit Public JSON Feed","kind":"open_api","categories":"general, news, it","weight":1,"agentSafe":true,"safeSearch":true},
+      {"id":"hackernews","label":"Hacker News (Algolia Open API)","kind":"open_api","categories":"it, news","weight":1.05,"agentSafe":true,"safeSearch":false},
+      {"id":"github","label":"GitHub Public Repositories API","kind":"open_api","categories":"it, packages","weight":1.1,"agentSafe":true,"safeSearch":false},
+      {"id":"gitlab","label":"GitLab Public Projects API","kind":"open_api","categories":"it, packages","weight":0.95,"agentSafe":true,"safeSearch":false},
+      {"id":"openstreetmap","label":"OpenStreetMap Nominatim API","kind":"open_api","categories":"maps","weight":0.9,"agentSafe":true,"safeSearch":false},
+      {"id":"wikinews","label":"Wikinews Open API","kind":"open_api","categories":"news","weight":0.95,"agentSafe":true,"safeSearch":false},
+      {"id":"peertube","label":"PeerTube (SepiaSearch Open API)","kind":"open_api","categories":"videos","weight":0.95,"agentSafe":true,"safeSearch":true},
+      {"id":"npm","label":"npm Registry Search API","kind":"open_api","categories":"packages, it","weight":1.05,"agentSafe":true,"safeSearch":false},
+      {"id":"pypi","label":"PyPI Python Package Index","kind":"scraper","categories":"packages, it","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"crates","label":"crates.io Rust Registry API","kind":"open_api","categories":"packages, it","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"docker_hub","label":"Docker Hub Repositories API","kind":"open_api","categories":"packages, it","weight":0.95,"agentSafe":true,"safeSearch":false},
+      {"id":"mdn","label":"MDN Web Docs Search API","kind":"open_api","categories":"it","weight":1.15,"agentSafe":true,"safeSearch":false},
+      {"id":"archlinux","label":"Arch Linux Wiki API","kind":"open_api","categories":"it","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"duckduckgo_extra","label":"DuckDuckGo HTML/Lite Web","kind":"scraper","categories":"general","weight":1.15,"agentSafe":true,"safeSearch":true},
+      {"id":"mojeek","label":"Mojeek UK Independent Crawler","kind":"scraper","categories":"general","weight":1.05,"agentSafe":true,"safeSearch":true},
+      {"id":"brave","label":"Brave Web Search (HTML)","kind":"scraper","categories":"general","weight":1.15,"agentSafe":true,"safeSearch":true},
+      {"id":"google","label":"Google Web Search (HTML)","kind":"scraper","categories":"general","weight":1.2,"agentSafe":false,"safeSearch":true},
+      {"id":"bing","label":"Bing Web Search (HTML)","kind":"scraper","categories":"general","weight":1.1,"agentSafe":false,"safeSearch":true},
+      {"id":"startpage","label":"Startpage Web Search","kind":"scraper","categories":"general","weight":1.05,"agentSafe":false,"safeSearch":false},
+      {"id":"qwant","label":"Qwant Web Search","kind":"scraper","categories":"general","weight":1,"agentSafe":false,"safeSearch":true},
+      {"id":"yahoo","label":"Yahoo Web Search","kind":"scraper","categories":"general","weight":1,"agentSafe":false,"safeSearch":true},
+      {"id":"yandex","label":"Yandex Web Search","kind":"scraper","categories":"general","weight":0.95,"agentSafe":false,"safeSearch":true},
+      {"id":"google_news","label":"Google News (RSS Feed)","kind":"scraper","categories":"news","weight":1.1,"agentSafe":false,"safeSearch":false},
+      {"id":"bing_news","label":"Bing News (RSS / HTML)","kind":"scraper","categories":"news","weight":1.05,"agentSafe":false,"safeSearch":true},
+      {"id":"yahoo_news","label":"Yahoo News Search","kind":"scraper","categories":"news","weight":1,"agentSafe":false,"safeSearch":true},
+      {"id":"google_images","label":"Google Images (HTML)","kind":"scraper","categories":"images","weight":0.9,"agentSafe":false,"safeSearch":true},
+      {"id":"bing_images","label":"Bing Images (HTML Metadata)","kind":"scraper","categories":"images","weight":0.95,"agentSafe":false,"safeSearch":true},
+      {"id":"qwant_images","label":"Qwant Images (Lite HTML)","kind":"scraper","categories":"images","weight":0.9,"agentSafe":false,"safeSearch":true},
+      {"id":"unsplash","label":"Unsplash Public Photo Search","kind":"scraper","categories":"images","weight":0.95,"agentSafe":true,"safeSearch":false},
+      {"id":"youtube_noapi","label":"YouTube Search (No-API Scraper)","kind":"scraper","categories":"videos","weight":1,"agentSafe":false,"safeSearch":false},
+      {"id":"vimeo","label":"Vimeo Video Search","kind":"scraper","categories":"videos","weight":0.9,"agentSafe":false,"safeSearch":false},
+      {"id":"mwmbl","label":"mwmbl","kind":"open_api","categories":"general","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wiby","label":"wiby","kind":"open_api","categories":"general","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"openlibrary","label":"openlibrary","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"internet_archive","label":"internet archive","kind":"open_api","categories":"general","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"europe_pmc","label":"europe pmc","kind":"open_api","categories":"science","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikibooks","label":"wikibooks","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikivoyage","label":"wikivoyage","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikiquote","label":"wikiquote","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikisource","label":"wikisource","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikispecies","label":"wikispecies","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikiversity","label":"wikiversity","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wiktionary","label":"wiktionary","kind":"open_api","categories":"encyclopedia","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"tavily_keyless","label":"tavily keyless","kind":"open_api","categories":"general","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikidata_images","label":"wikidata images","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"wikicommons_images","label":"wikicommons images","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"nasa_images","label":"nasa images","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"inaturalist","label":"inaturalist","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":false},
+      {"id":"openverse","label":"openverse","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":true},
+      {"id":"artic","label":"artic","kind":"open_api","categories":"images","weight":1,"agentSafe":true,"safeSearch":false}
     ];
 
     const AGENT_PRESET_SET = new Set([
@@ -1725,7 +1744,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
     CACHE["Operator-Safe TTL Signatures + Storage-Locked writeSeq + Durable Snapshots"]
   end
   subgraph Tier4["Tier 4: Core Execution Engines"]
-    REG["41 Zero-Key Providers (22 Open APIs + 19 DOM Scrapers)"]
+    REG["60 Zero-Key Providers (41 Open APIs + 19 DOM Scrapers)"]
     RRF["Redirect Unwrapper + Weighted RRF + Consensus Bonus"]
     RDR["Shared Media Guard + Readability/Turndown + Hard-Bounded webCrawl"]
     LOC["Unicode/CJK BM25 Compressor + LocalDocumentIndex"]
@@ -1747,7 +1766,7 @@ const toolOutput = await dispatchFanoutToolCall(fanout, "web_map", {
   participant Client as FanoutClient
   participant Cache as Storage-Locked Cache
   participant Guard as Pinned SSRF + robots.txt
-  participant Reg as EngineRegistry (41 Zero-Key)
+  participant Reg as EngineRegistry (60 Zero-Key)
   participant Reader as Reader + BM25 + Exporters
 
   Caller->>Client: webSearch / webFetch (AbortSignal)
