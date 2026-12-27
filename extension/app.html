@@ -263,6 +263,14 @@
               />
             </label>
             <label>
+              SafeSearch
+              <select id="search-safe" title="Off requests unfiltered results where supported. Providers may enforce their own restrictions.">
+                <option value="default">Provider default</option>
+                <option value="off">Off</option>
+                <option value="strict">Strict</option>
+              </select>
+            </label>
+            <label>
               <input id="search-deep" type="checkbox" checked />
               Deep-read &amp; BM25 compress top 3 pages
             </label>
@@ -284,6 +292,7 @@
               placeholder="Optional focus query for BM25 compression"
               style="width: 280px"
             />
+            <label><input id="reader-images" type="checkbox" checked /> Include page images</label>
             <button class="primary-btn" id="reader-submit" type="submit">Extract Markdown</button>
           </div>
         </form>

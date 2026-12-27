@@ -28,6 +28,11 @@ it("keeps separate photos, labels, thumbnails and attribution on one referring p
     ["Moon", asset("moon"), asset("moon-tn"), page]
   ]);
 });
+it("counts distinct Bing assets toward the provider limit", async () => {
+  const client = clientFor(() => bing([["Puffin","a"],["Puffin","a"],["Puffin","b"]]));
+  const result = await client.webSearch("Puffin", { ...search, maxPerEngine: 2, maxResults: 2 });
+  expect(result.results.map(h => h.mediaUrl)).toEqual([asset("a"),asset("b")]);
+});
 it("scores the whole candidate pool and does not match V in visible", async () => {
   const client = clientFor(() => bing([["Saturn visible at night","planet",page+"/1"],
     ["Moon","moon",page+"/2"],["Saturn V launch vehicle","rocket",page+"/3"]]));

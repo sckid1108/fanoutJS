@@ -289,7 +289,9 @@ export function initExtensionApp(
     try {
       const fmt = getSelectedFormat();
       const enginesOverride = searchEngines.value.trim();
+      const safe = (rootDoc.getElementById("search-safe") as HTMLSelectElement | null)?.value;
       const res = await client.webSearch(q, {
+        safeSearch: safe === "off" ? false : safe === "strict" ? true : undefined,
         preset: (searchPreset.value as EnginePreset) || "agent",
         engines: enginesOverride || undefined,
         deepReadTopN: searchDeep.checked ? 3 : 0,
@@ -338,6 +340,7 @@ export function initExtensionApp(
       const fmt = getSelectedFormat();
       const focus = readerFocus.value.trim();
       const doc = await client.webFetch(url, {
+        includeImages: (rootDoc.getElementById("reader-images") as HTMLInputElement | null)?.checked,
         focusQuery: focus || undefined,
         maxOutputTokens: focus ? 900 : undefined,
         forceFresh: searchFresh.checked,

@@ -1080,7 +1080,7 @@ export async function executeWebCrawl(
   const nsPrefix = encodePageNamespacePrefix(deps.cacheNamespace);
   const extractSettingsKey = `${nsPrefix}ct=${deps.settings.reader.charThreshold}:links=${
     deps.settings.reader.includeLinks ? 1 : 0
-  }:imgs=${deps.settings.reader.includeImages ? 1 : 0}`;
+  }:imgs=${deps.settings.reader.includeImages ? 2 : 0}`;
   const readerMaxAgeMs = deps.settings.cache.ttlCurrentSeconds * 1000;
   const orderAnchor =
     deps.cache ?? deps.orderAnchor ?? deps.localIndex ?? FALLBACK_CRAWL_ORDER_ANCHOR;

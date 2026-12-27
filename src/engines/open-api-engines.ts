@@ -538,11 +538,11 @@ export const OPEN_API_ENGINES: EngineDefinition[] = [
         }>(v2Url, ctx, { "API-Key": "public" }, "marginalia");
         results = assertArrayCollection(data?.results, "marginalia", "results");
       } catch (err) {
-        // Legacy v1 API lacks the `nsfw` parameter; do not silently bypass safeSearch: true
+        // Never downgrade a strict search to a legacy endpoint.
         if (ctx.safeSearch === true) throw err;
         const legacyUrl = `https://api.marginalia.nu/public/search/${encodeURIComponent(
           query
-        )}?count=${count}`;
+        )}?count=${count}${nsfwParam}`;
         const legacyData = await fetchJson<{
           results?: Array<{ url?: string; title?: string; description?: string }>;
         }>(legacyUrl, ctx, undefined, "marginalia");

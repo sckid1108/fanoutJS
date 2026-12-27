@@ -112,7 +112,7 @@ export const FANOUT_LLM_TOOLS = [
           },
           max_results: { type: "integer", minimum: 0, maximum: 500 },
           language: { type: "string", description: "Language tag, for example en-US or ja-JP." },
-          safe_search: { type: "boolean", description: "Require filtering by supported providers." },
+          safe_search: { type: "boolean", description: "False requests unfiltered results, true requires strict-capable providers. Omit for provider defaults." },
           deep_read: { type: "integer", minimum: 0, maximum: 50, description: "Number of pages to read." },
           preset: { type:"string", enum:Object.keys(ENGINE_PRESETS), description:"Use images to look up pictures. Default agent selects sources by query." },
           engines: {
@@ -175,6 +175,11 @@ export const FANOUT_LLM_TOOLS = [
             type: "integer",
             description:
               "Optional positive integer token ceiling applied structurally before serialization.",
+          },
+          include_images: {
+            type: "boolean",
+            description:
+              "Include extracted page image URLs (og:image, <img>, lazy-loaded srcset/picture) in output.",
           },
           respect_robots_txt: {
             type: "boolean",
@@ -509,6 +514,7 @@ export async function dispatchFanoutToolCall(
       args.max_output_tokens,
       "max_output_tokens"
     );
+    const includeImages = parseOptionalBooleanArg(args.include_images, "include_images");
     const respectRobotsTxt = parseOptionalBooleanArg(
       args.respect_robots_txt,
       "respect_robots_txt"
@@ -517,6 +523,7 @@ export async function dispatchFanoutToolCall(
     const doc = await client.webFetch(args.url, {
       focusQuery,
       maxOutputTokens: explicitBudget ?? (focusQuery ? Math.min(8000,client.settings.ranker.maxOutputTokens) : 8000),
+      includeImages,
       respectRobotsTxt,
       format,
       signal,

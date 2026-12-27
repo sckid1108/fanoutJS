@@ -190,6 +190,10 @@ function structuredRoutingCopy({primary, backup, attempted, successful}: SearchR
 
 function validateOptions(opts: WebSearchOptions | WebFetchOptions | WebCrawlOptions | WebMapOptions | undefined) {
   if (!opts) return;
+  for (const field of ["safeSearch", "includeImages"]) {
+    const value = (opts as Record<string, unknown>)[field];
+    if (value !== undefined && typeof value !== "boolean") throw new TypeError(field + " must be a boolean");
+  }
   for (const [key, min, max] of [
     ["timeoutMs", 1, MAX_TIMEOUT_MS], ["maxResults", 0, 500], ["maxPerEngine", 1, 500],
     ["deepReadTopN", 0, 50], ["maxOutputTokens", 1, 2_000_000],
@@ -635,7 +639,7 @@ export class FanoutClient {
       deepReadCount > 0
         ? `rct=${this.settings.reader.charThreshold}:rl=${
             this.settings.reader.includeLinks ? 1 : 0
-          }:ri=${this.settings.reader.includeImages ? 1 : 0}:rb=${
+          }:ri=${this.settings.reader.includeImages ? 2 : 0}:rb=${
             this.settings.reader.maxBytes
           }:${robotsScope}`
         : "rnone";
@@ -660,7 +664,7 @@ export class FanoutClient {
     const optionsScopeKey = [
       ...(nsToken ? [nsToken] : []),
       options?.verifyPreview ? "verified" : "standard",
-      allowSimilar ? "v2-similar" : "v2-exact",
+      allowSimilar ? "v2r3-similar" : "v2r3-exact",
       sortedEngines.join(","),
       ...(plan ? ["adaptive-v2-live:"+plan.primary.join(",")] : []),
       ...(this.settings.allowedEngines && (options?.adaptive ?? this.settings.adaptive) ? ["fixed-list"] : []),
@@ -684,7 +688,7 @@ export class FanoutClient {
     const nsPrefix = encodePageNamespacePrefix(this.cacheNamespace);
     const pageExtractSettingsKey = `${nsPrefix}ct=${this.settings.reader.charThreshold}:links=${
       this.settings.reader.includeLinks ? 1 : 0
-    }:imgs=${this.settings.reader.includeImages ? 1 : 0}`;
+    }:imgs=${this.settings.reader.includeImages ? 2 : 0}`;
 
     type StoredSearchPayload = Omit<WebSearchResponse, "format" | "formattedOutput"> & {
       _deepReadDeps?: SearchDeepReadDependency[];

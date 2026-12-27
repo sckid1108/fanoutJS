@@ -21,11 +21,11 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 
 ---
 
-## Installing 2.0.0 revision 2
+## Installing 2.0.0 revision 3
 
-The revision tag is `v2.0.0+rev.2`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
+The revision tag is `v2.0.0+rev.3`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
 
-Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2) for installs without build scripts.
+Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.3) for installs without build scripts.
 
 ~~~js
 import { FanoutClient } from "@argon/fanout-js";
@@ -38,7 +38,13 @@ console.log(web.results[0]?.url, photos.results[0]?.thumbnailUrl || photos.resul
 
 Search needs no credentials. Each enabled provider can see your query. Set `settings.engines` to constrain all requests. Search cache lookups match exact normalized queries by default. The optional `verifyPreview` callback lets a trusted host check image availability before display. Rankings estimate topical relevance using metadata. Inspect the image and its license before reuse.
 
-### Checking links in revision 2
+### SafeSearch and page images
+
+Use `safeSearch: false` in JavaScript, `safe_search: false` in `web_search`, or **Off** in the extension. This disables fanoutJS maturity exclusions and asks supporting providers for unfiltered results. Providers can still limit their own results. Relevance, deduplication, access checks and network protections stay active. Omit the setting for the default behavior or use `true` for strict-capable providers only. See the [provider guide](docs/provider-guide.md#safesearch).
+
+The HTML reader now returns image URLs in `page.images` by default and adds a bounded **Page Images** section to Markdown. The reader does not download those images. A renderer can load remote images, so use `includeImages: false` or `web_fetch` with `include_images: false` for text-only extraction. Image searches still use `preset: "images"` and return `mediaUrl` and `thumbnailUrl`.
+
+### Checking links
 
 Use a positive `deepReadTopN` to check leading web pages. Adaptive web search skips dead pages and likely unrelated redirects, then fills gaps from the remaining results. Replacement links can be unchecked. Inspect `liveFetchStatus` and `warnings` before using the text as evidence.
 
@@ -125,7 +131,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 ```json
 {
   "dependencies": {
-    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.2"
+    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.3"
   }
 }
 ```
@@ -134,7 +140,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 
 ### 2. Search, Read Full Pages, and Export (`Node.js` / `Bun` / `Deno`)
 
-Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-2).
+Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-3).
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -172,7 +178,7 @@ const page: FetchedDocument = await fanout.webFetch(
     focusQuery: "parseFromString text/html",
     maxOutputTokens: 500,
     includeLinks: true,
-    includeImages: false,
+    includeImages: false, // opt out of page image extraction
     format: "markdown",
   }
 );

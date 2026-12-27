@@ -447,7 +447,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
     supportsSafeSearch: true,
     baseOrigin: "https://www.mojeek.com",
     buildUrl: (q, ctx) => {
-      const safe = ctx.safeSearch === true ? "&safe=1" : "";
+      const safe = ctx.safeSearch === true ? "&safe=1" : ctx.safeSearch === false ? "&safe=0" : "";
       return `https://www.mojeek.com/search?q=${encodeURIComponent(q)}${safe}`;
     },
     itemSelectors: ["ul.results-standard > li", ".results-standard li"],
@@ -604,7 +604,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
     supportsSafeSearch: true,
     baseOrigin: "https://yandex.com",
     buildUrl: (q, ctx) => {
-      const safe = ctx.safeSearch === true ? "&fyandex=1" : "";
+      const safe = ctx.safeSearch === true ? "&fyandex=1" : ctx.safeSearch === false ? "&fyandex=0" : "";
       return `https://yandex.com/search/?text=${encodeURIComponent(q)}${safe}`;
     },
     itemSelectors: ["li.serp-item", ".Organic"],
@@ -730,7 +730,8 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         ctx.safeSearch === true ? "&adlt=strict" : ctx.safeSearch === false ? "&adlt=off" : "";
       const locale = ctx.language?.trim();
       const market = locale ? "&mkt=" + encodeURIComponent(locale) + "&setlang=" + encodeURIComponent(locale.split("-")[0]) : "";
-      const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}${safe}${market}`;
+      const count = Math.min(35, Math.max(12, Number(ctx.maxPerEngine) || 12));
+      const url = `https://www.bing.com/images/async?q=${encodeURIComponent(query)}&first=0&count=${count}${safe}${market}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
       assertHttpStatusNotBlocked("bing_images", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`bing_images HTTP ${res.status}`);
@@ -740,9 +741,11 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         );
       }
       const doc = ctx.dom.parseHtml(res.text);
-      const anchors = Array.from(doc.querySelectorAll("a.iusc[m]")).slice(0, ctx.maxPerEngine);
+      const anchors = Array.from(doc.querySelectorAll("a.iusc[m]"));
       const hits: RawEngineHit[] = [];
+      const seen = new Set<string>();
       for (const a of anchors) {
+        if (hits.length >= ctx.maxPerEngine) break;
         try {
           const meta = JSON.parse(a.getAttribute("m") ?? "{}") as {
             purl?: string;
@@ -751,8 +754,10 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
             t?: string;
             desc?: string;
           };
-          const target = meta.purl || meta.murl;
-          if (!target) continue;
+          const asset = meta.murl || meta.turl;
+          const target = meta.purl || asset;
+          if (!asset || !target || seen.has(asset)) continue;
+          seen.add(asset);
           hits.push({
             engine: "bing_images",
             rank: hits.length + 1,
@@ -770,11 +775,11 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
       assertNotHtmlChallengeDocument("bing_images", doc, {
         finalUrl: res.finalUrl || url,
         hasResults: hits.length > 0,
-        serpShellSelectors: ["#b_content", "#vm_c", "form#sb_form"],
+        serpShellSelectors: ["#b_content", "#vm_c", "form#sb_form", ".dg_b", ".dgControl", "#mmComponent_images_1"],
       });
       if (hits.length === 0) {
         assertAuthoritativeHtmlEmptySerp("bing_images", doc, {
-          serpContainerSelectors: ["#b_content", "#vm_c", "form#sb_form"],
+          serpContainerSelectors: ["#b_content", "#vm_c", "form#sb_form", ".dg_b", ".dgControl", "#mmComponent_images_1"],
           emptyStateSelectors: [".b_no", "#b_results .b_no"],
           emptyStatePatterns: [/\bthere\s+are\s+no\s+results\s+for\b/i, /\bno\s+results\s+found\b/i],
         });

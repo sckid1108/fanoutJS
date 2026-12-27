@@ -4,6 +4,7 @@ import { initExtensionApp } from "../extension/app.js";
 import { describe, expect, it, vi } from "vitest";
 import { FanoutClient, EngineRegistry, dispatchFanoutToolCall, EngineBlockedError } from "../src/index.js";
 import type { EngineDefinition, EngineId, FetchTransport, TransportRequest, RawEngineHit } from "../src/types.js";
+import { isKeyInSearchNamespace } from "../src/cache/order-tracker.js";
 import { SqliteProviderUsage } from "../src/node.js";
 
 const opts = { deepReadTopN: 0, forceFresh: true };
@@ -223,6 +224,7 @@ describe("visible results and fallback behavior", () => {
     const { transport, requests } = fake(() => ({ results: [{ title: "Test photo", url: "https://example.org/1.jpg", thumbnail: "https://example.org/tn.jpg" }] }));
     const client = new FanoutClient({ transport });
     initExtensionApp(doc, client);
+    doc.querySelector("#search-safe option[value=off]")!.setAttribute("selected", "");
     (doc.getElementById("search-query") as HTMLInputElement).value = "Test photo";
     (doc.getElementById("search-engines") as HTMLInputElement).value = "openverse";
     (doc.getElementById("search-deep") as HTMLInputElement).checked = false;
@@ -230,6 +232,7 @@ describe("visible results and fallback behavior", () => {
     await vi.waitFor(() => expect(doc.querySelector("#health-rows")?.textContent).toContain("openverse"));
     expect(doc.querySelector("#hits-container img")?.getAttribute("src")).toBe("https://example.org/tn.jpg");
     expect(requests).toHaveLength(1);
+    expect(new URL(requests[0].url).searchParams.get("mature")).toBe("true");
   });
   it("deduplicates the same Wikimedia file across direct upload and Special:FilePath views", async () => {
     const { transport } = fake(r => r.url.includes("wbsearchentities") ? { search: [{ id: "Q2", label: "Canon EOS R" }] } :
@@ -343,6 +346,117 @@ describe("image lookup", () => {
     for (const [name, value] of [["mature", "false"], ["s", "2"], ["adlt", "strict"], ["safe", "active"]]) {
       expect(strict.some(params => params.get(name) === value)).toBe(true);
     }
+  });
+  it("recognizes adaptive and fixed search scopes during namespace invalidation", () => {
+    for (const scope of ["standard|v2r3-exact|bing|adaptive-v2-live:bing|fixed-list|", "verified|v2r3-similar|bing|", "standard|v2-exact|bing|"]) {
+      expect(isKeyInSearchNamespace("search:" + scope + "lang=en|safe=off")).toBe(true);
+      expect(isKeyInSearchNamespace("search:ns=team|" + scope + "lang=en|safe=off", "team")).toBe(true);
+      expect(isKeyInSearchNamespace("search:ns=team|beta|" + scope + "lang=en|safe=off", "team")).toBe(false);
+    }
+  });
+  it("passes explicit Off through each keyless SafeSearch adapter", async () => {
+    const { transport, requests } = fake(() => ({ results: [], data: [], RelatedTopics: [] }));
+    const client = await FanoutClient.create({ transport });
+    for (const [engine, param, value] of [
+      ["duckduckgo", "kp", "-2"], ["duckduckgo_extra", "kp", "-2"], ["marginalia", "nsfw", "0"],
+      ["reddit", "include_over_18", "on"], ["peertube", "nsfw", "both"], ["mojeek", "safe", "0"],
+      ["brave", "safesearch", "off"], ["google", "safe", "off"], ["bing", "adlt", "off"],
+      ["qwant", "s", "0"], ["yahoo", "vm", "p"], ["yandex", "fyandex", "0"],
+      ["bing_news", "adlt", "off"], ["yahoo_news", "vm", "p"], ["google_images", "safe", "off"],
+      ["bing_images", "adlt", "off"], ["qwant_images", "s", "0"], ["openverse", "mature", "true"]
+    ] as const) {
+      requests.length = 0;
+      await client.webSearch("Saturn V", { ...opts, engines: engine, safeSearch: false });
+      expect(requests.length, engine).toBeGreaterThan(0);
+      expect(new URL(requests[0].url).searchParams.get(param), engine).toBe(value);
+    }
+  });
+  it("disables upstream filtering and retains mature items when safeSearch is false", async () => {
+    const usage = new SqliteProviderUsage(":memory:");
+    try {
+      const { requests, transport } = fake(() => ({
+        results: [{ title: "Saturn V", url: "https://example.org/1.jpg", img_src: "https://example.org/1.jpg", mature: true }],
+        hits: [{ pageURL: "https://example.org/p", tags: "Saturn V", webformatURL: "https://example.org/p.jpg" }]
+      }));
+      const client = new FanoutClient({
+        transport,
+        providers: {
+          usage,
+          accounts: { pixabay: account },
+          searxng: { endpoint: "https://search.example.org" }
+        }
+      });
+      const r = await client.webSearch("Saturn V", {
+        ...opts,
+        engines: ["openverse", "pixabay", "searxng_images", "mojeek", "yandex"],
+        safeSearch: false
+      });
+      expect(r.results.some(hit => hit.engines.includes("openverse") && hit.mediaUrl === "https://example.org/1.jpg")).toBe(true);
+      const byHost = new Map(requests.map(req => [new URL(req.url).hostname, new URL(req.url).searchParams]));
+      expect(byHost.get("api.openverse.org")?.get("mature")).toBe("true");
+      expect(byHost.get("pixabay.com")?.get("safesearch")).toBe("false");
+      expect(byHost.get("search.example.org")?.get("safesearch")).toBe("0");
+      expect(byHost.get("www.mojeek.com")?.get("safe")).toBe("0");
+      expect(byHost.get("yandex.com")?.get("fyandex")).toBe("0");
+    } finally { usage.close(); }
+  });
+  it("sends Off to both optional bridges and skips SearXNG for strict searches", async () => {
+    const usage = new SqliteProviderUsage(":memory:");
+    try {
+      const { requests, transport } = fake(() => ({ results: [] }));
+      const client = new FanoutClient({ transport, providers: {
+        usage, accounts: { brave: { ...account, monthlyLimit: 2 } },
+        searxng: { endpoint: "https://search.example.org" }
+      } });
+      for (const engines of ["brave_api", "brave_api_images", "searxng", "searxng_images"] as const) {
+        requests.length = 0;
+        await client.webSearch("Puffin", { ...opts, engines, safeSearch: false });
+        expect(requests).toHaveLength(1);
+        expect(new URL(requests[0].url).searchParams.get("safesearch")).toBe(engines.startsWith("brave") ? "off" : "0");
+      }
+      requests.length = 0;
+      await client.webSearch("Puffin", { ...opts, engines: ["searxng", "searxng_images", "openverse"], safeSearch: true });
+      expect(requests.map(r => new URL(r.url).hostname)).toEqual(["api.openverse.org"]);
+    } finally { usage.close(); }
+  });
+  it("keeps Off independent of default and strict across the persistent Pixabay cache", async () => {
+    const usage = new SqliteProviderUsage(":memory:");
+    try {
+      const { requests, transport } = fake(req => {
+        const mode = new URL(req.url).searchParams.get("safesearch");
+        return { hits: [{pageURL:"https://example.org/p",tags:"Sky",webformatURL:"https://example.org/"+mode+".jpg"}] };
+      });
+      const c = new FanoutClient({transport,providers:{usage,accounts:{pixabay:{...account, monthlyLimit:4}}}});
+      const run = async (safeSearch?:boolean) => (await c.webSearch("Sky",{...opts,engines:"pixabay",safeSearch})).results[0]?.mediaUrl;
+      expect(await run()).toBe("https://example.org/true.jpg");
+      expect(await run(false)).toBe("https://example.org/false.jpg");
+      expect(await run(true)).toBe("https://example.org/true.jpg");
+      expect(await run(false)).toBe("https://example.org/false.jpg");
+      expect(await run()).toBe("https://example.org/true.jpg");
+      expect(requests).toHaveLength(2);
+    } finally { usage.close(); }
+  });
+  it("propagates Off through the tool, including sensitivity flags without excluding ordinary hits", async () => {
+    const {requests,transport}=fake(()=>({results:[
+      {url:"https://example.org/one.jpg",title:"Sun A",mature:false},
+      {url:"https://example.org/two.jpg",title:"Sun B",sensitivity:["sensitive_text"]},
+      {url:"https://example.org/three.jpg",title:"Sun C",mature:true}
+    ]}));
+    const c=new FanoutClient({transport});
+    const run=(safe_search:boolean)=>dispatchFanoutToolCall(c,"web_search",{query:"Sun",engines:"openverse",deep_read:0,safe_search});
+    const off=await run(false);
+    for(const title of ["Sun A","Sun B","Sun C"]) expect(off).toContain(title);
+    expect(new URL(requests[0].url).searchParams.get("unstable__include_sensitive_results")).toBe("true");
+    const strict=await run(true);
+    expect(strict).toContain("Sun A");
+    expect(strict).not.toMatch(/Sun B|Sun C/);
+    expect(await run(false)).toContain("Sun C");
+    expect(requests).toHaveLength(2);
+  });
+  it("keeps both old and new Marginalia requests unfiltered when Off", async () => {
+    const {requests,transport}=fake(req=>req.url.includes("api2.")?{}:{results:[]});
+    await new FanoutClient({transport}).webSearch("topic",{...opts,engines:"marginalia",safeSearch:false});
+    expect(requests.map(req=>new URL(req.url).searchParams.get("nsfw"))).toEqual(["0","0"]);
   });
   it("allows the MCP tool to request the image preset", async () => {
     const client = new FanoutClient({ transport: fake(() => ({ results: [{ title: "Water lily", url: "https://example.org/flower.jpg" }] })).transport });

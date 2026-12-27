@@ -262,6 +262,14 @@ export interface WebFetchOptions {
   signal?: AbortSignal;
 }
 
+export interface FetchedImage {
+  url: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+  source?: "meta" | "img" | "picture";
+}
+
 export interface FetchedDocument {
   url: string;
   finalUrl: string;
@@ -274,6 +282,7 @@ export interface FetchedDocument {
   markdown: string;
   compressedMarkdown?: string;
   textContent: string;
+  images?: FetchedImage[];
   contentType: string;
   extractionMethod:
     | "readability"
@@ -318,6 +327,7 @@ export interface WebSearchOptions {
   allowParaphraseCache?: boolean;
   format?: ExportFormat;
   language?: string;
+  /** False requests unfiltered results. True limits searches to strict-capable providers. */
   safeSearch?: boolean;
   /** Allow private/loopback URLs in search hits or deep-reads when explicitly authorized (default: false) */
   allowPrivateNetworks?: boolean;

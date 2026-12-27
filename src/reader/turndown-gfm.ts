@@ -1,10 +1,13 @@
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { isClosingCodeFence, matchOpeningCodeFence } from "../ranker/chunker.js";
+import { isJunkOrTrackerImage } from "./readability-extract.js";
 
 export interface HtmlToMarkdownOptions {
   includeLinks?: boolean;
   includeImages?: boolean;
+  /** The reader emits a separate bounded image list after the prose. */
+  separateImages?: boolean;
 }
 
 function chooseSafeCodeFence(rawCode: string): string {
@@ -237,10 +240,13 @@ export function htmlToCleanMarkdown(
       filter(node) {
         if (node.nodeName !== "IMG") return false;
         const el = node as Element;
-        const src = el.getAttribute("src") ?? "";
+        const src = (el.getAttribute("src") ?? "").trim();
         const w = el.getAttribute("width");
         const h = el.getAttribute("height");
-        return src.startsWith("data:") || w === "1" || h === "1";
+        if (!src || src.startsWith("data:") || w === "1" || h === "1") return true;
+        const parsedW = w && /^\d+$/.test(w.trim()) ? Number.parseInt(w.trim(), 10) : undefined;
+        const parsedH = h && /^\d+$/.test(h.trim()) ? Number.parseInt(h.trim(), 10) : undefined;
+        return isJunkOrTrackerImage(src, el, { width: parsedW, height: parsedH });
       },
       replacement() {
         return "";
@@ -270,6 +276,15 @@ export function htmlToCleanMarkdown(
   }
 
   const input = dom ? dom.parseHtml("<!doctype html><html><body>" + cleanHtml + "</body></html>").body : undefined;
+  // Raw table fallbacks serialize outerHTML, bypassing per-element Turndown rules.
+  if (input && (!includeImages || options?.separateImages)) {
+    input.querySelectorAll("picture source, img").forEach(el => {
+      const alt = el.getAttribute("alt")?.trim();
+      if (!includeImages && alt && alt.length > 3 && alt.length < 120) {
+        el.replaceWith(input.ownerDocument.createTextNode("[Image: " + alt + "]"));
+      } else el.remove();
+    });
+  }
   const rawMd = service.turndown(input ?? cleanHtml);
 
   return normalizeWhitespaceOutsideFencedCode(rawMd);

@@ -161,7 +161,9 @@ export const DISCOVERY_ENGINES: EngineDefinition[] = [
       }];
     })),
   adapter("openverse", "images", async (q, ctx, n) => rows((await json(ctx, "https://api.openverse.org/v1/images/?" +
-    params({ q, page_size: n, mature: "false" }))).results).filter(r => !r.mature).map(r => ({
+    params({ q, page_size: n, mature: String(ctx.safeSearch === false),
+      unstable__include_sensitive_results: String(ctx.safeSearch === false) }))).results)
+    .filter(r => ctx.safeSearch === false || (!r.mature && !r.sensitivity?.length)).map(r => ({
       title: r.title, url: r.foreign_landing_url || r.url, mediaUrl: r.url, thumbnailUrl: r.thumbnail, snippet: r.source,
       author: r.creator, metadata: { license: String(r.license ?? "") }
     })), true),

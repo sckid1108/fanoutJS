@@ -137,3 +137,172 @@ describe("relevance regressions from live inspection", () => {
     expect(r.results[0]?.mediaUrl).toContain("Q2.jpg");
   });
 });
+
+describe("webFetch image extraction and Page Images budgeting", () => {
+  const galleryHtml = `<!doctype html>
+  <html lang="en">
+  <head>
+    <title>Kyoto Autumn Gallery</title>
+    <meta property="og:image" content="/media/hero-og.jpg" />
+    <meta property="og:image:alt" content="Crimson maple leaves in Kyoto" />
+  </head>
+  <body>
+    <nav><img src="/img/nav-logo.png" alt="Site Logo" width="120" height="40" /></nav>
+    <main>
+      <article>
+        <h1>Kyoto Autumn Gallery</h1>
+        <p>${"Autumn foliage across Kiyomizu-dera and Arashiyama draws photographers every November. ".repeat(14)}</p>
+        <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/media/temple-lazy.jpg" alt="Kiyomizu-dera sunset" width="1200" height="800" />
+        <picture>
+          <source type="image/jpeg" srcset="https://cdn.example.org/w_400,q_auto/bridge.jpg 400w, https://cdn.example.org/w_1200,q_auto/bridge.jpg 1200w" />
+          <img src="/media/bridge-fallback.jpg" alt="Togetsukyo Bridge" width="1200" height="750" />
+        </picture>
+        <img src="https://pixel.quantserve.com/pixel/p-123.gif" width="1" height="1" alt="tracker" />
+        <img src="/favicon.ico" alt="favicon" />
+        <img src="data:image/png;base64,AAAA" alt="inline data" />
+      </article>
+      <section class="thumb-grid">
+        <figure>
+          <img data-original="/media/bamboo-grove.webp" width="900" height="600" />
+          <figcaption>Arashiyama bamboo path at dawn</figcaption>
+        </figure>
+      </section>
+    </main>
+    <footer><img src="/img/footer-badge.png" alt="Footer" width="80" height="30" /></footer>
+  </body>
+  </html>`;
+
+  function htmlTransport(html: string): { transport: FetchTransport; calls: string[] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      transport: {
+        name: "html-fixture",
+        supportsRedirectHooks: true,
+        async request(req) {
+          calls.push(req.url);
+          return {
+            status: 200,
+            ok: true,
+            statusText: "OK",
+            headers: {},
+            contentType: "text/html; charset=utf-8",
+            text: html,
+            truncated: false,
+            byteLength: html.length,
+            finalUrl: req.url,
+            elapsedMs: 1,
+          };
+        },
+      },
+    };
+  }
+
+  it("extracts og:image, lazy data-src/data-original, picture srcset with commas, and filters trackers/nav/placeholders", async () => {
+    const { transport } = htmlTransport(galleryHtml);
+    const client = await FanoutClient.create({ transport });
+    const doc = await client.webFetch("https://travel.example.org/kyoto/autumn");
+
+    const urls = (doc.images ?? []).map((im) => im.url);
+    expect(urls).toEqual([
+      "https://travel.example.org/media/hero-og.jpg",
+      "https://travel.example.org/media/temple-lazy.jpg",
+      "https://cdn.example.org/w_1200,q_auto/bridge.jpg",
+      "https://travel.example.org/media/bamboo-grove.webp",
+    ]);
+    expect(doc.images?.find((im) => im.url.endsWith("hero-og.jpg"))).toMatchObject({
+      alt: "Crimson maple leaves in Kyoto",
+      source: "meta",
+    });
+    expect(doc.images?.find((im) => im.url.endsWith("bamboo-grove.webp"))).toMatchObject({
+      alt: "Arashiyama bamboo path at dawn",
+      width: 900,
+      height: 600,
+    });
+    expect(doc.markdown).toContain("## Page Images");
+    expect(doc.markdown).toContain("https://travel.example.org/media/hero-og.jpg");
+    expect(doc.markdown).toContain("https://cdn.example.org/w_1200,q_auto/bridge.jpg");
+    expect(doc.markdown).not.toContain("quantserve");
+    expect(doc.markdown).not.toContain("favicon.ico");
+    expect(doc.markdown).not.toContain("nav-logo.png");
+    expect(doc.markdown).not.toContain("footer-badge.png");
+  });
+
+  it("preserves a token-budgeted Page Images block after BM25 focusQuery compression", async () => {
+    const { transport } = htmlTransport(galleryHtml);
+    const client = await FanoutClient.create({ transport });
+    const doc = await client.webFetch("https://travel.example.org/kyoto/autumn", {
+      focusQuery: "November photography schedule",
+      maxOutputTokens: 260,
+    });
+
+    expect(doc.compressedMarkdown).toBeDefined();
+    expect(doc.compressedMarkdown).toContain("## Page Images");
+    expect(doc.compressedMarkdown).toContain("https://travel.example.org/media/hero-og.jpg");
+    expect(doc.compressedTokens!).toBeLessThanOrEqual(260);
+  });
+
+  it("associates metadata captions with the right asset and ignores unusable candidates", async () => {
+    const html = '<html><head><meta property="og:image" content="/first.jpg"><meta property="og:image:alt" content="Maple">' +
+      '<meta property="og:image" content="/second.jpg"><meta property="og:image:alt" content="Bridge">' +
+      '<meta name="twitter:image" content="/third.jpg"><meta name="twitter:image:alt" content="River"></head>' +
+      '<body><main><img data-src="https://pixel.quantserve.com/a.jpg" src="/forest.jpg" alt="Forest">' +
+      '<img srcset="/small.jpg 640w, /large.jpg 1200w, /bad.jpg 0w"><img src="http://127.0.0.1/x.jpg">' +
+      '<img src="https://user:pass@example.org/a.jpg"><img src="javascript:bad"><img src="/pixel.gif"></main></body></html>';
+    const client=await FanoutClient.create(htmlTransport(html));
+    const doc=await client.webFetch("https://example.org/guide");
+    expect(doc.images?.map(x=>[new URL(x.url).pathname,x.alt])).toEqual([
+      ["/first.jpg","Maple"],["/second.jpg","Bridge"],["/third.jpg","River"],["/forest.jpg","Forest"],["/large.jpg",undefined]
+    ]);
+    expect(doc.markdown).not.toMatch(/127\.0\.0\.1|user:pass|javascript:|quantserve|pixel\.gif/);
+  });
+  it("prefers article photos and collapses Wikimedia thumbnail sizes without merging unrelated URLs", async () => {
+    const base = "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Tower.jpg/";
+    const html = '<html><head><meta property="og:image" content="/Tower_logo.svg.png"></head><body><main>' +
+      '<img src="' + base + '960px-Tower.jpg?x=1"><img src="' + base + '250px-Tower.jpg" alt="Tower">' +
+      '<img src="/a.jpg?id=1"><img src="/a.jpg?id=2"></main></body></html>';
+    const client = await FanoutClient.create(htmlTransport(html));
+    const doc = await client.webFetch("https://example.org/tower");
+    expect(doc.images?.map(x => x.url)).toEqual([base + "960px-Tower.jpg?x=1", "https://example.org/a.jpg?id=1",
+      "https://example.org/a.jpg?id=2", "https://example.org/Tower_logo.svg.png"]);
+    expect(doc.images?.[0].alt).toBe("Tower");
+  });
+  it("preserves real Page Images sections, skips overlong links and limits image markup", async () => {
+    const html='<html><head><title>Manual</title><meta property="og:image" content="/'+ "a".repeat(600)+'.jpg"></head>'+
+      '<body><article><h1>Manual</h1><p>Readers guide.</p><h2>Page Images</h2><p>Essential amber instruction.</p>'+
+      '<img src="/short.jpg" alt="Temple">'+Array.from({length:35},(_,n)=>'<img src="/'+n+'.jpg">').join("")+'</article></body></html>';
+    const c=await FanoutClient.create(htmlTransport(html));
+    const doc=await c.webFetch("https://example.org/doc",{focusQuery:"amber",maxOutputTokens:200});
+    expect(doc.compressedMarkdown).toContain("Essential amber instruction");
+    expect(doc.compressedMarkdown?.match(/short\.jpg/g)).toHaveLength(1);
+    expect(doc.compressedTokens!).toBeLessThanOrEqual(200);
+    expect(doc.images).toHaveLength(24);
+    expect(doc.markdown.match(/\.jpg/g)!.length).toBeLessThanOrEqual(12);
+  });
+  it("keeps raw table fallback from reintroducing disabled images", async () => {
+    const c=await FanoutClient.create(htmlTransport("<html><body><table><tr><th>Data</th><td><picture><source srcset='/hidden.jpg'><img src='/leak.jpg'></picture>Text</td></tr></table></body></html>"));
+    const doc=await c.webFetch("https://example.org/doc",{includeImages:false});
+    expect(doc.markdown).toContain("Text");
+    expect(doc.markdown).not.toMatch(/\.jpg|<img|<source/i);
+    expect(doc.images).toBeUndefined();
+  });
+  it("supports include_images: false via tool dispatch and isolates cache from includeImages: true", async () => {
+    const { transport, calls } = htmlTransport(galleryHtml);
+    const client = await FanoutClient.create({ transport });
+
+    const withImages = await dispatchFanoutToolCall(client, "web_fetch", {
+      url: "https://travel.example.org/kyoto/autumn",
+      include_images: true,
+    });
+    expect(withImages).toContain("https://travel.example.org/media/hero-og.jpg");
+
+    const withoutImages = await dispatchFanoutToolCall(client, "web_fetch", {
+      url: "https://travel.example.org/kyoto/autumn",
+      include_images: false,
+    });
+    expect(withoutImages).not.toContain("## Page Images");
+    expect(withoutImages).not.toContain("hero-og.jpg");
+    expect(withoutImages).not.toContain("temple-lazy.jpg");
+    expect(calls).toHaveLength(2);
+  });
+});

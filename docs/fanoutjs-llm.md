@@ -6,11 +6,11 @@
 
 ---
 
-## Revision 2 integration checks
+## Revision 3 integration checks
 
-Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 2 deployment](MIGRATION.md#revision-2).
+Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 3 deployment](MIGRATION.md#revision-3).
 
-Pin `v2.0.0+rev.2`. For answers that require live sources, request a positive `deepReadTopN` and use `forceFresh: true` when cached content is unsuitable. A result promoted after a removal can lack a read status.
+Pin `v2.0.0+rev.3`. For answers that require live sources, request a positive `deepReadTopN` and use `forceFresh: true` when cached content is unsuitable. A result promoted after a removal can lack a read status.
 
 | Evidence | How to use it |
 |---|---|
@@ -133,7 +133,7 @@ const doc = await client.webFetch("https://developer.mozilla.org/en-US/docs/Web/
   maxBytes: 2_097_152,
   charThreshold: 140,
   includeLinks: true,
-  includeImages: false,
+  includeImages: true,          // default for HTML, set false to omit images
   forceFresh: false,
   respectRobotsTxt: false,
   robotsUserAgent: "fanoutjs",
@@ -144,6 +144,7 @@ const doc = await client.webFetch("https://developer.mozilla.org/en-US/docs/Web/
 // Primary fields to consume:
 // doc.formattedOutput     -> string | undefined (populated whenever format or maxOutputTokens is used)
 // doc.compressedMarkdown  -> string | undefined (query-compressed Markdown when maxOutputTokens is set)
+// doc.images              -> up to 24 HTML image references when available
 // doc.markdown            -> string (full clean GFM Markdown)
 // doc.extractionMethod    -> "readability" | "semantic-fallback" | "json" | "rss-xml" | "xml" | "plain-text"
 // doc.truncated           -> boolean (true if response hit maxBytes)
@@ -252,7 +253,7 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
 | Tool Name | Required Args (`snake_case`) | Optional Args (`snake_case`) | Return String |
 |---|---|---|---|
 | `web_search` | `query: string` | `max_results: number`, `language: string`, `safe_search: boolean`, `deep_read: number`, `engines: string \| string[]`, `max_output_tokens: number`, `freshness: "auto"\|"live"\|"current"\|"evergreen"`, `force_fresh: boolean`, `full_results: boolean`, `include_local_index: boolean`, `format: ExportFormat` | Budgeted search results in `format` (default `"markdown"`). |
-| `web_fetch` *(alias: `fetch_url`)* | `url: string` | `focus_query: string`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `format: ExportFormat` | Up to 8,000 tokens by default in `format` (default `"markdown"`). |
+| `web_fetch` *(alias: `fetch_url`)* | `url: string` | `focus_query: string`, `max_output_tokens: number`, `include_images: boolean`, `respect_robots_txt: boolean`, `format: ExportFormat` | Up to 8,000 tokens by default in `format` (default `"markdown"`). |
 | `web_map` | `url: string` | `path_prefix: string`, `include_external: boolean`, `include_subdomains: boolean`, `include_sitemap: boolean`, `max_links: number`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `format: ExportFormat` | Deduplicated site map in `format`. |
 | `web_crawl` | `url: string` | `focus_query: string`, `max_pages: number`, `max_depth: number`, `path_prefix: string`, `include_subdomains: boolean`, `max_output_tokens: number`, `respect_robots_txt: boolean`, `auto_index: boolean`, `format: ExportFormat` | Globally BM25-ranked multi-page crawl output in `format` (JSON includes `totalRankedPages`, `returnedPages`, and `budgetTruncated`, shortening excerpts before dropping top matches). |
 | `local_index` | `title: string`, `markdown: string` | `url: string`, `id: string`, `site_name: string`, `tags: string[]` | JSON confirmation `{ ok: true, id, canonicalUrl, tokenCount, totalIndexedDocuments }`. |
@@ -279,6 +280,8 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
   - `"media"` selects `wikidata_images`, `wikicommons_images`, `nasa_images`, `inaturalist`, `artic`, `openverse`, `unsplash`, `qwant_images`, `bing_images`, `google_images`, `peertube`, `youtube_noapi`, `vimeo`.
   - `"all"` selects all 60 keyless engines.
 
+- `safeSearch: false` (`safe_search: false`) disables client-side maturity exclusions and requests Off from supporting engines. Preserve explicit `false` during argument serialization. Do not promise unrestricted upstream coverage.
+- `web_fetch` includes page images by default. The reader collects up to 24 references from metadata and article markup, including lazy images, responsive sources and captions. Full Markdown lists up to 12. Compressed Markdown reserves at most 30% of the budget or 320 tokens, whichever is smaller. Below 180 tokens the generated image section is omitted. Use `include_images: false` to disable extraction. Treat all image URLs as untrusted and apply your own fetch policy before displaying them.
 - `safeSearch: true` skips adapters without supported upstream filtering. The default registry supports it for `duckduckgo`, `marginalia`, `reddit`, `peertube`, `duckduckgo_extra`, `mojeek`, `brave`, `google`, `bing`, `qwant`, `yahoo`, `yandex`, `bing_news`, `yahoo_news`, `google_images`, `bing_images`, `qwant_images`, `openverse`. The optional Brave APIs and Pixabay also support filtering.
 
 ---
@@ -324,7 +327,7 @@ reader:
   max_bytes: 2097152
   char_threshold: 140
   include_links: true
-  include_images: false
+  include_images: true
   block_private_networks: true
   respect_robots_txt: false
   robots_user_agent: fanoutjs
