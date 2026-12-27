@@ -7,7 +7,7 @@ import type {
 } from "../types.js";
 import { unwrapSearchRedirectUrl } from "../fusion/canonical-url.js";
 import { pickSyndicationItemLink } from "../reader/web-fetch.js";
-import { EngineBlockedError } from "./open-api-engines.js";
+import { EngineBlockedError, retryAfterMs } from "./open-api-engines.js";
 
 const CHALLENGE_WIDGET_SELECTOR = [
   ".g-recaptcha",
@@ -76,6 +76,8 @@ export function assertAuthoritativeHtmlEmptySerp(
   doc: Document,
   spec: AuthoritativeHtmlEmptySerpSpec
 ): void {
+  // A client-rendered shell may contain translated "no results" strings in its script bundle.
+  doc.querySelectorAll("script, style, template").forEach(node => node.remove());
   const emptySelectors = spec.emptyStateSelectors ?? [];
   const hasExplicitEmptySelector = emptySelectors.some((sel) => {
     try {
@@ -133,10 +135,11 @@ export function assertAuthoritativeHtmlEmptySerp(
 export function assertHttpStatusNotBlocked(
   engineId: string,
   status: number,
-  statusText?: string
+  statusText?: string,
+  headers?: Record<string, string>
 ): void {
   if (status === 429 || status === 403 || status === 503) {
-    throw new EngineBlockedError(engineId, status, statusText || `HTTP ${status}`);
+    throw new EngineBlockedError(engineId, status, statusText || `HTTP ${status}`, headers && retryAfterMs(headers));
   }
 }
 
@@ -179,6 +182,11 @@ export function detectHtmlChallengeMarker(
     return id ? `#${id}` : cls ? `.${cls.trim().split(/\s+/)[0]}` : widgetEl.nodeName.toLowerCase();
   }
 
+  // Some interstitials retain the provider's search form.
+  if (/^captcha$/i.test(doc.title?.trim()) &&
+      /javascript is required to complete this challenge/i.test(doc.body?.textContent ?? "")) {
+    return "captcha challenge";
+  }
   const extraSelectors = options?.serpShellSelectors ?? [];
   const hasSerpShell =
     Boolean(doc.querySelector(COMMON_SERP_SHELL_SELECTOR)) ||
@@ -249,7 +257,7 @@ function makeHtmlScraperEngine(spec: HtmlSelectorSpec): EngineDefinition {
     async search(query, ctx) {
       const url = spec.buildUrl(query, ctx);
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
-      assertHttpStatusNotBlocked(spec.id, res.status, res.statusText);
+      assertHttpStatusNotBlocked(spec.id, res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`${spec.id} HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(
@@ -513,7 +521,10 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
     buildUrl: (q, ctx) => {
       const safe =
         ctx.safeSearch === true ? "&adlt=strict" : ctx.safeSearch === false ? "&adlt=off" : "";
-      return `https://www.bing.com/search?q=${encodeURIComponent(q)}${safe}`;
+      // Bing treats leading '-' as an exclusion, even on compiler optimization flags.
+      const term = /\b(?:gcc|clang|g\+\+)(?=\s|$)/i.test(q) && /(?:^|\s)-O[0-3sgz]\b/.test(q)
+        ? q.replace(/\b(gcc|clang|g\+\+)(?=\s|$)/i, "$1 optimization").replace(/(^|\s)-(O[0-3sgz])\b/g, "$1$2") : q;
+      return `https://www.bing.com/search?q=${encodeURIComponent(term)}${safe}`;
     },
     itemSelectors: ["li.b_algo", "#b_results > li.b_algo"],
     linkSelectors: ["h2 a[href]", "a[href^='http']"],
@@ -621,7 +632,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         query
       )}&hl=${encodeURIComponent(lang)}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
-      assertHttpStatusNotBlocked("google_news", res.status, res.statusText);
+      assertHttpStatusNotBlocked("google_news", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`google_news HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(
@@ -647,7 +658,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         query
       )}&format=rss${safe}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
-      assertHttpStatusNotBlocked("bing_news", res.status, res.statusText);
+      assertHttpStatusNotBlocked("bing_news", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`bing_news HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(
@@ -721,7 +732,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
       const market = locale ? "&mkt=" + encodeURIComponent(locale) + "&setlang=" + encodeURIComponent(locale.split("-")[0]) : "";
       const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}${safe}${market}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
-      assertHttpStatusNotBlocked("bing_images", res.status, res.statusText);
+      assertHttpStatusNotBlocked("bing_images", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`bing_images HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(
@@ -810,7 +821,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
         timeoutMs: ctx.timeoutMs,
         headers: { Accept: "application/json" },
       });
-      assertHttpStatusNotBlocked("unsplash", res.status, res.statusText);
+      assertHttpStatusNotBlocked("unsplash", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`unsplash HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(
@@ -868,7 +879,7 @@ export const SCRAPER_ENGINES: EngineDefinition[] = [
     async search(query, ctx) {
       const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
-      assertHttpStatusNotBlocked("youtube_noapi", res.status, res.statusText);
+      assertHttpStatusNotBlocked("youtube_noapi", res.status, res.statusText, res.headers);
       if (!res.ok) throw new Error(`youtube_noapi HTTP ${res.status}`);
       if (res.truncated) {
         ctx.reportPartialFailure?.(

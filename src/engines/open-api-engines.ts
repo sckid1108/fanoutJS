@@ -65,6 +65,13 @@ export class EngineBlockedError extends FanoutError {
   }
 }
 
+export function retryAfterMs(headers: TransportResponse["headers"]): number | undefined {
+  const value = (headers["retry-after"] ?? headers["Retry-After"])?.trim();
+  if (!value) return;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isSafeInteger(ms) && ms >= 0 ? ms : undefined;
+}
+
 interface MediaWikiEnvelope {
   error?: {
     code?: string;
@@ -268,7 +275,8 @@ export function assertProviderHttpResponseOk(
     throw new EngineBlockedError(
       engineName,
       res.status,
-      res.statusText || `HTTP ${res.status}`
+      res.statusText || `HTTP ${res.status}`,
+      retryAfterMs(res.headers)
     );
   }
   if (!res.ok) {
@@ -567,7 +575,7 @@ export const OPEN_API_ENGINES: EngineDefinition[] = [
       )}&start=0&max_results=${ctx.maxPerEngine}`;
       const res = await ctx.transport.request({ url, timeoutMs: ctx.timeoutMs });
       if (res.status === 429 || res.status === 403 || res.status === 503) {
-        throw new EngineBlockedError("arxiv", res.status, res.statusText);
+        throw new EngineBlockedError("arxiv", res.status, res.statusText, retryAfterMs(res.headers));
       }
       if (!res.ok) throw new Error(`arXiv HTTP ${res.status}`);
       if (res.truncated) {

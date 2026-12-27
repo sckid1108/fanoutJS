@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.0.0 revision 2](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2) - 2026-12-27
+
+Pin `v2.0.0+rev.2` or download its [release assets](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2). The package and extension versions remain 2.0.0. All 60 default adapters still work without user credentials.
+
+### Fixed
+
+- Adaptive web search omits confirmed HTTP 404, 410 and 451 responses, common missing-page titles and likely unrelated landing redirects during deep reads. It fills gaps from ranked candidates without exceeding the read limit and ranks temporary failures lower when readable evidence is available.
+- Filter common search listings, monthly archives and old closure notices. Improve ranking for technical references, compiler options, requested list lengths, spelling mistakes in documentation queries and dated shopping results.
+- Recognize CAPTCHA challenges that retain a search form. Ignore translated empty-result strings in scripts. Honor valid provider `Retry-After` values in seconds and HTTP dates.
+
+### Changed
+
+- Adaptive web search can ask backup providers for independent results when one source fills the list. Explicit provider selection and allowlists retain their scope.
+- Adaptive searches use a new cache key to avoid reusing earlier rankings. No stored index migration is required. See the [upgrade notes](docs/MIGRATION.md#revision-2).
+
 ## [2.0.0 revision 1](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.1) - 2026-12-27
 
 The package and extension versions remain 2.0.0. Install from the `v2.0.0+rev.1` tag or its release assets for these changes. The original `v2.0.0` tag remains available.

@@ -117,6 +117,105 @@ describe("adaptive general search", () => {
   });
 });
 
+describe("live result quality and provider recovery", () => {
+  it("drops dead pages and unrelated landing redirects, keeping a real move and a ranked replacement", async () => {
+    const reads: string[] = [];
+    const transport: FetchTransport = {
+      name: "moved", supportsRedirectHooks: true, async request(req) {
+        const n = new URL(req.url).pathname.split("/").pop()!;
+        reads.push(n);
+        const heading = n === "1" ? "News | University" : n === "3" ? "Sensor connectors" : "Page not found";
+        const text = "<html><head><title>" + heading + "</title></head><body><p>" + heading + "</p></body></html>";
+        return {
+          ok: n !== "2", status: n === "2" ? 410 : 200, statusText: "Gone",
+          finalUrl: n === "1" ? "https://example.org/about/news/" : n === "3" ? "https://example.org/" : req.url,
+          headers: {}, text, contentType: "text/html", truncated: false, byteLength: text.length, elapsedMs: 1
+        };
+      }
+    };
+    const client = await FanoutClient.create({transport, extraEngines: providers(id => async () =>
+      id === "mwmbl" ? [1,2,3,4,5].map(n => hit(id, "Sensor connectors", n)) : [])});
+    const r = await client.webSearch("sensor connectors", {maxResults:4, deepReadTopN:4});
+    expect(reads.sort()).toEqual(["1","2","3","4"]);
+    expect(r.results.map(x => x.url)).toEqual(["https://example.org/mwmbl/3","https://example.org/mwmbl/5"]);
+    expect(r.results[0].liveFetchStatus).toBe("ok");
+    expect(r.synthesizedContextMarkdown).not.toMatch(/News \| University|Page not found/i);
+    expect(r.warnings?.join()).toMatch(/redirect/i);
+    expect(r.warnings?.join()).toMatch(/410/);
+  });
+  it("puts readable evidence ahead of a temporary outage without deleting its status", async () => {
+    const client=await FanoutClient.create({
+      extraEngines: providers(id => async () => id === "bing" ? [1,2].map(n=>hit(id,"Sensor connectors",n)) : []),
+      transport:{name:"outage",supportsRedirectHooks:true,async request(req) {
+        const ok=req.url.endsWith("/2");
+        const text="<p>Sensor connectors for industrial equipment.</p>";
+        return {ok,status:ok?200:503,statusText:"Busy",headers:{},finalUrl:req.url,text,contentType:"text/html",
+          truncated:false,byteLength:text.length,elapsedMs:1};
+      }}
+    });
+    const r=await client.webSearch("sensor connectors",{deepReadTopN:2});
+    expect(r.results.map(x=>[x.url,x.liveFetchStatus])).toEqual([
+      ["https://example.org/bing/2","ok"],["https://example.org/bing/1","unavailable"]
+    ]);
+  });
+  it("asks another provider when a single source fills the limit and ignores search listings", async () => {
+    const client = new FanoutClient({transport: empty.transport,extraEngines: providers(id => async () =>
+      id === "mwmbl" ? [hit(id,"USB connections make snooping easy"),hit(id,"You searched for USB connections",2)]
+      : id === "bing" ? [hit(id,"Overview of USB standards, connections and functions")] : [])});
+    const r = await client.webSearch("USB connections", {...opts,maxResults:1});
+    expect(r.results[0].engines).toEqual(["bing"]);
+    expect((await client.webSearch("USB connections", {...opts,maxResults:5})).results.map(x=>x.title))
+      .toEqual(["Overview of USB standards, connections and functions","USB connections make snooping easy"]);
+  });
+  it("distinguishes script translations and CAPTCHA pages from genuine empty search results", async () => {
+    const transport: FetchTransport = {name:"html", async request(req) {
+      const text = req.url.includes("mojeek") ? "<html><head><title>Captcha</title></head><body>JavaScript is required to complete this challenge.</body></html>"
+        : "<html><body><form action='/'><input name='q'></form>" + (req.url.includes("empty") ?
+          "<p>No results found.</p>" : '<script>{"noResults":"No results found."}</script>') + "</body></html>";
+      return {ok:true,status:200,statusText:"OK",headers:{},finalUrl:req.url,text,contentType:"text/html",
+        truncated:false,byteLength:text.length,elapsedMs:1};
+    }};
+    const c=await FanoutClient.create({transport});
+    const r=await c.webSearch("sensor", {...opts,engines:["mojeek","qwant","qwant_images"]});
+    expect(r.engineOutcomes.filter(o=>o.ok)).toEqual([]);
+    expect(r.engineOutcomes.find(o=>o.engine==="mojeek")?.error).toMatch(/challenge/i);
+    const retry=await c.webSearch("empty", {...opts,engines:["mojeek","qwant"]});
+    expect(retry.engineOutcomes.find(o=>o.engine==="mojeek")?.skippedReason).toBe("circuit_open");
+    expect(retry.engineOutcomes.find(o=>o.engine==="qwant")).toMatchObject({ok:true,hitCount:0});
+  });
+  it("keeps a topic-specific MDN request and prevents optimization flags becoming Bing exclusions", async () => {
+    const {transport,requests}=fake(()=>({documents:[]}));
+    const c=await FanoutClient.create({transport});
+    await c.webSearch("JavaScript Array map MDN",{...opts,engines:"mdn"});
+    await c.webSearch("gcc -O3 vs -O2 -clang",{...opts,engines:"bing"});
+    await c.webSearch("LM7912 -12V",{...opts,engines:"bing"});
+    expect(requests.map(req=>new URL(req.url).searchParams.get("q"))).toEqual([
+      "Array map","gcc optimization O3 vs O2 -clang","LM7912 -12V"
+    ]);
+  });
+  it("respects both seconds and HTTP dates before retrying web and image providers", async () => {
+    const now=Date.UTC(2026,0,1);
+    const clock=vi.spyOn(Date,"now").mockReturnValue(now);
+    try {
+      const calls:string[]=[];
+      const c=new FanoutClient({transport:{name:"busy",async request(req) {
+        const host=new URL(req.url).hostname;
+        calls.push(host);
+        return {ok:false,status:503,statusText:"Busy",headers:{"retry-after":host==="search.brave.com" ? "20" : new Date(now+40000).toUTCString()},
+          finalUrl:req.url,text:"",contentType:"text/html",truncated:false,byteLength:0,elapsedMs:1};
+      }}});
+      const probe=()=>c.webSearch("sensor",{...opts,engines:["brave","openverse"]});
+      await probe();
+      clock.mockReturnValue(now+21000);
+      await probe();
+      expect(calls).toEqual(["search.brave.com","api.openverse.org","search.brave.com"]);
+      clock.mockReturnValue(now+40000);
+      await probe();
+      expect(calls.slice(3)).toEqual(["api.openverse.org"]);
+    } finally {clock.mockRestore();}
+  });
+});
+
 describe("visible results and fallback behavior", () => {
   it("shows provider counts and thumbnail in the extension without starting a second search", async () => {
     const html = readFileSync("extension/app.html", "utf8");

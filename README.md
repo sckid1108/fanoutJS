@@ -21,22 +21,38 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 
 ---
 
-## Installing 2.0.0 revision 1
+## Installing 2.0.0 revision 2
 
-The revision tag is `v2.0.0+rev.1`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
+The revision tag is `v2.0.0+rev.2`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
 
-Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.1) for installs without build scripts.
+Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.2) for installs without build scripts.
 
 ~~~js
 import { FanoutClient } from "@argon/fanout-js";
 
 const client = await FanoutClient.create();
-const web = await client.webSearch("Ubuntu install guide", { deepReadTopN: 0 });
+const web = await client.webSearch("Ubuntu install guide", { deepReadTopN: 0 }); // Snippets only
 const photos = await client.webSearch("red panda", { preset: "images", maxResults: 3 });
 console.log(web.results[0]?.url, photos.results[0]?.thumbnailUrl || photos.results[0]?.mediaUrl);
 ~~~
 
 Search needs no credentials. Each enabled provider can see your query. Set `settings.engines` to constrain all requests. Search cache lookups match exact normalized queries by default. The optional `verifyPreview` callback lets a trusted host check image availability before display. Rankings estimate topical relevance using metadata. Inspect the image and its license before reuse.
+
+### Checking links in revision 2
+
+Use a positive `deepReadTopN` to check leading web pages. Adaptive web search skips dead pages and likely unrelated redirects, then fills gaps from the remaining results. Replacement links can be unchecked. Inspect `liveFetchStatus` and `warnings` before using the text as evidence.
+
+~~~js
+const response = await client.webSearch("USB connections", {
+  forceFresh: true, deepReadTopN: 3, maxResults: 5
+});
+for (const hit of response.results) {
+  console.log(hit.liveFetchStatus ?? "unchecked", hit.url);
+}
+console.log(response.warnings ?? []);
+~~~
+
+A fresh search can still return stale provider metadata. Read the [provider guide](./docs/provider-guide.md#checking-pages-and-handling-outages) for retry behavior, request limits and the difference between a blocked provider and an empty result.
 
 ## Key Capabilities
 
@@ -45,7 +61,7 @@ The default registry runs without user credentials.
 - **19 new keyless adapters** include `mwmbl`, `wiby`, `openlibrary`, `wikivoyage`, `wikibooks`, `wikiquote`, `wikisource`, `wikispecies`, `wikiversity`, `wiktionary`, `internet_archive`, `europe_pmc`, `tavily_keyless`, `wikidata_images`, `wikicommons_images`, `nasa_images`, `inaturalist`, `artic`, `openverse`.
 - **22 Zero-Key Open APIs & Feeds**: `wikipedia`, `wikidata`, `duckduckgo`, `marginalia` (v2 `API-Key: public` + v1 fallback), `arxiv`, `pubmed`, `crossref`, `openalex`, `stackoverflow`, `stackexchange`, `reddit`, `hackernews`, `github`, `gitlab`, `openstreetmap`, `wikinews`, `peertube`, `npm`, `crates`, `docker_hub`, `mdn`, `archlinux`.
 - **19 Zero-Key General Web, News, Images, Video & Package Scrapers (`DOMParser`)**: `duckduckgo_extra`, `mojeek`, `brave`, `google`, `bing`, `startpage`, `qwant`, `yahoo`, `yandex`, `google_news`, `bing_news`, `yahoo_news`, `google_images`, `bing_images`, `qwant_images`, `unsplash`, `youtube_noapi`, `vimeo`, `pypi`.
-- Adaptive search selects sources by intent, limits weak matches, and uses backup engines if useful results are scarce or slow. Explicit engine lists and category filters stay within the requested scope. Use `adaptive: false` for the static presets.
+- Adaptive search selects sources by intent, limits weak matches, and uses backup engines if useful results are scarce, slow or confined to one web provider. Explicit engine lists and category filters stay within the requested scope. Use `adaptive: false` for the static presets.
 
 ```ts
 const client = await FanoutClient.create()
@@ -109,7 +125,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 ```json
 {
   "dependencies": {
-    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.1"
+    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.2"
   }
 }
 ```
@@ -118,7 +134,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 
 ### 2. Search, Read Full Pages, and Export (`Node.js` / `Bun` / `Deno`)
 
-Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-1).
+Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-2).
 
 ```ts
 import { readFileSync } from "node:fs";

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>fanoutJS (@argon/fanout-js v2.0.0) — Architecture, Code Analysis &amp; Technical Reference</title>
+  <title>fanoutJS (@argon/fanout-js v2.0.0 revision 2) — Architecture, Code Analysis &amp; Technical Reference</title>
   <link rel="icon" type="image/png" href="./assets/fanoutjs-icon.png" />
   <style>
     :root {
@@ -859,7 +859,7 @@
         <img src="./assets/fanoutjs-icon.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;object-fit:cover" />
       </span>
       <span class="brand-title">fanoutJS Technical Reference</span>
-      <span class="version-pill">@argon/fanout-js v2.0.0</span>
+      <span class="version-pill">@argon/fanout-js v2.0.0 · revision 2</span>
     </div>
 
     <div class="topbar-controls">
@@ -948,9 +948,9 @@
           Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 60 default search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
         </p>
 
-        <p>Revision 1 adds per-request <code>routing</code>, typed index capacity errors and bounded preview checks. Search grouping merges default-port HTTP and HTTPS duplicates. Page storage and crawling preserve their separate identities. Large Node reads use the configured worker. The inline reader and the mapper share HTML limits. See the <a href="./MIGRATION.md#revision-1">revision guide</a>.</p>
+        <p>Revision 2 can seek a second web provider when one source fills the list. Adaptive deep reads omit dead links and likely unrelated landing pages. Check <code>liveFetchStatus</code> on each result, since replacement links may be unchecked. Use <code>response.routing</code> for per-request diagnostics. Search grouping merges default-port HTTP and HTTPS duplicates. Page storage and crawling preserve their separate identities. Large Node reads use the configured worker. The inline reader and the mapper share HTML limits. See the <a href="./MIGRATION.md#revision-2">revision guide</a>.</p>
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 2.0.0 revision 1</span>
+          <span class="meta-item"><strong>Version:</strong> 2.0.0 revision 2</span>
           <span class="meta-item"><strong>Search Providers:</strong> 60 keyless plus optional adapters</span>
           <span class="meta-item"><strong>Core Source:</strong> 38 TS modules</span>
           <span class="meta-item"><strong>MV3 Extension:</strong> native DOM</span>
@@ -1301,7 +1301,7 @@
               <span class="subsystem-files">src/engines/{engine-registry,open-api-engines,code-pkg-engines,scraper-engines}.ts</span>
             </div>
             <p>
-              Manages 41 public JSON/XML/OpenSearch adapters and 19 DOM-parsed HTML scraper adapters—all with <code>requiresKey: false</code>. Shares HTTP status and truncation guards across adapters, enforces provider-specific empty-SERP verification (<code>assertAuthoritativeHtmlEmptySerp</code> so HTTP 200 maintenance pages or changed DOM selectors never erase valid cached hits), detects YouTube parser failures vs genuine empty results, flags GitHub <code>incomplete_results: true</code> partial responses, and isolates custom adapter closures via per-runtime nonces.
+              Manages 41 public API and feed adapters and 19 scraper adapters with <code>requiresKey: false</code>. Blocked providers can supply a <code>Retry-After</code> interval. A CAPTCHA signals a block, while a translated string in a script alone cannot confirm an empty result. Shares HTTP status and truncation guards across adapters, enforces provider-specific empty-SERP verification (<code>assertAuthoritativeHtmlEmptySerp</code> so HTTP 200 maintenance pages or changed DOM selectors never erase valid cached hits), detects YouTube parser failures vs genuine empty results, flags GitHub <code>incomplete_results: true</code> partial responses, and isolates custom adapter closures via per-runtime nonces.
             </p>
           </article>
 

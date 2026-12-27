@@ -122,7 +122,7 @@ export const CODE_PKG_ENGINES: EngineDefinition[] = [
           url: searchUrl,
           timeoutMs: ctx.timeoutMs,
         });
-        assertHttpStatusNotBlocked("pypi", res.status, res.statusText);
+        assertHttpStatusNotBlocked("pypi", res.status, res.statusText, res.headers);
 
         if (!res.ok) {
           throw new Error(`pypi HTTP ${res.status}`);
@@ -295,8 +295,11 @@ export const CODE_PKG_ENGINES: EngineDefinition[] = [
     supportsSafeSearch: false,
     async search(query, ctx) {
       const locale = ctx.language || "en-US";
+      // Broad site and language terms drown out the requested API in MDN's ranking.
+      const topic = query.replace(/\bMDN\b/gi, " ").trim() || query;
+      const api = topic.replace(/^(?:javascript|js)\s+/i, "").trim();
       const url = `https://developer.mozilla.org/api/v1/search?q=${encodeURIComponent(
-        query
+        /[.\s]/.test(api) ? api : topic
       )}&locale=${encodeURIComponent(locale)}`;
       const data = await fetchJsonSafe<{
         documents?: Array<{

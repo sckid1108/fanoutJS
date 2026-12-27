@@ -8,9 +8,9 @@ This document compares **[`fanoutJS` (`@argon/fanout-js`)](https://github.com/sc
 
 ---
 
-## fanoutJS 2.0.0 revision 1
+## fanoutJS 2.0.0 revision 2
 
-This comparison describes the original provider survey. Revision 1 keeps 60 default keyless providers and adds request-level routing diagnostics. Node ships a bundled DOM parser and an extraction worker. Browser pages use native DOM parsing. Queries are disclosed to selected providers. An explicit engine allowlist limits which providers a request can reach.
+This comparison describes the original provider survey. Revision 2 keeps 60 default keyless providers. Adaptive searches can consult a second web provider when only one has returned strong matches. Deep reads filter dead pages and likely irrelevant redirects. A replacement can be an unchecked snippet. The [provider guide](docs/provider-guide.md) explains how to interpret per-result status and provider cooldowns. Node ships a bundled DOM parser and an extraction worker. Browser pages use native DOM parsing. Queries are disclosed to selected providers. An explicit engine allowlist limits which providers a request can reach.
 
 ## 1. Architectural Positioning
 
@@ -52,7 +52,7 @@ flowchart LR
 | **Deployment Model** | In-process TS/JS library, `stdio` MCP CLI, TinyJS desktop bundle, or unpacked MV3 browser extension | Self-hosted WSGI/ASGI web service ( typically Docker + reverse proxy + Valkey ) | Self-hosted single native binary or Docker HTTP service |
 | **Runs Inside a Browser / Extension Without a Server?** | **Yes** — unpacked Manifest V3 extension (`<all_urls>`) & browser SPA (`open_apis` preset) | **No** (server-only) | **No** (server-only) |
 | **Upstream Search Providers** | **60 zero-key providers** (`requiresKey: false`: 41 Open JSON/XML APIs + 19 DOM scrapers) | **240+ engines** (broadest regional, academic, torrent, map & optional API-key coverage) | **Dozens of SearXNG-inspired engines** across web, news, academic & developer sources |
-| **Burst-Safe Agent Defaults** | Adaptive `agent` preset + per-engine circuit breakers + Stack Exchange `backoff` + empty-SERP verification | Multi-user rate limiters (`limiter.toml`), outgoing proxy rotation & Tor support | High-concurrency Tokio scheduler, per-engine timeouts & clean agent profiles |
+| **Burst-Safe Agent Defaults** | Adaptive `agent` preset + per-engine circuit breakers with `Retry-After` support + Stack Exchange `backoff` + empty-SERP verification | Multi-user rate limiters (`limiter.toml`), outgoing proxy rotation & Tor support | High-concurrency Tokio scheduler, per-engine timeouts & clean agent profiles |
 | **Result Fusion & Reranking** | Weighted Reciprocal Rank Fusion (`rrfK`) + multi-engine consensus bonus + Unicode/CJK Okapi BM25 reranking | Weighted position/time/category score aggregation | Concurrent deduplication, ranking & Tantivy-backed profile scoring |
 | **Full-Page Markdown Extraction** | **Built-in (`webFetch`)**: `DOMParser` + code-language preservation + `@mozilla/readability` + `turndown-plugin-gfm` + RSS/Atom/JSON | **Not built-in** (returns search snippets and URLs) | **Built-in (`/scrape`, `/extract`)**: HTML-to-Markdown plus structured JSON-LD & table extraction |
 | **Context-Window Token Compression** | **Built-in**: Heading-aware Unicode/CJK Okapi BM25 passage selector + surrogate-safe UTF-16 `maxOutputTokens` ceiling across all 5 formats | **None** | Markdown extraction & structured field filtering |
