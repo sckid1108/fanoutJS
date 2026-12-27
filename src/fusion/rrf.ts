@@ -62,9 +62,12 @@ export function fuseResultsWithRrf(
     const rank = Math.max(1, hit.rank);
     const contribution = w / (k + rank);
 
-    const existing = grouped.get(canonical);
+    // A single referring page can host many unrelated images.
+    const image = hit.category === "images";
+    const key = image ? "image:" + (safeMedia || safeThumb || canonical) : canonical;
+    const existing = grouped.get(key);
     if (!existing) {
-      grouped.set(canonical, {
+      grouped.set(key, {
         displayUrl: cleanDisplayUrl,
         canonicalUrl: canonical,
         title: hit.title?.trim() || cleanDisplayUrl,
@@ -94,6 +97,8 @@ export function fuseResultsWithRrf(
       }
 
       existing.categories.add(hit.category);
+      // Keep attribution, caption and both asset URLs from the same observation.
+      if (image) continue;
       if (
         hit.title &&
         (existing.title === existing.displayUrl || hit.title.length > existing.title.length) &&

@@ -172,7 +172,7 @@ function isSearchCacheMutationSuperseded(
   return false;
 }
 
-export const FANOUT_VERSION = "1.1.4";
+export const FANOUT_VERSION = "1.1.5";
 
 export * from "./types.js";
 export type {
@@ -575,6 +575,8 @@ export class FanoutClient {
       ? `loc=${this.localIndex.cacheIdentity}`
       : "loc=0";
 
+    const imageSearch = enginesToRun.some(id => this.registry.getDefinition(id)?.categories.includes("images"));
+    const allowSimilar = options?.allowParaphraseCache ?? !imageSearch;
     const sortedEngines = [...enginesToRun].sort();
     const engineDefsScope = sortedEngines
       .map((id) => this.registry.getEngineCacheSignature(id))
@@ -587,6 +589,7 @@ export class FanoutClient {
       sortedEngines.join(","),
       `lang=${langScope}`,
       `safe=${safeScope}`,
+      ...(imageSearch ? ["image-assets-v1"] : []),
       `max=${maxResults}`,
       `per=${maxPerEngine}`,
       `deep=${deepReadCount}`,
@@ -717,7 +720,7 @@ export class FanoutClient {
                     matchType: "exact",
                     hitAt: now,
                   };
-                } else if (options?.allowParaphraseCache !== false) {
+                } else if (allowSimilar) {
                   const candidateKeys = await this.cache.listKeys(scopePrefix);
                   assertSearchNotAborted();
                   let bestEntry: {
@@ -853,7 +856,7 @@ export class FanoutClient {
         k: this.settings.rrfK,
         consensusBonus: this.settings.consensusBonus,
         engineWeights,
-        maxResults: Math.max(1, maxResults) * 2,
+        // Apply the output limit only after text scoring the bounded engine results.
       });
 
       const pendingLocalExcerpts = new WeakMap<FusedSearchHit, string>();

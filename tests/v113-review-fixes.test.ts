@@ -53,7 +53,7 @@ function createGate() {
 
 describe("v1.1.3 Review & Repair Plan Regressions (F01–F18)", () => {
   it("F01 (P1): prevents delayed cache hits (direct reads, deep reads, and crawl leaves) from overwriting newer indexed pages or resurrecting removed pages", async () => {
-    expect(FANOUT_VERSION).toBe("1.1.4");
+    expect(FANOUT_VERSION).toBe("1.1.5");
 
     for (const mode of ["direct", "deep_search", "crawl_leaf"] as const) {
       for (const newerAction of ["replace_200", "remove_doc", "remove_410"] as const) {

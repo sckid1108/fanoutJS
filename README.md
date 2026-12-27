@@ -4,7 +4,7 @@
 
 # `fanoutJS` (`@argon/fanout-js`)
 
-[![Version](https://img.shields.io/badge/version-1.1.4-0f5bd8.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.5-0f5bd8.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-116336.svg)](./LICENSE)
 [![Zero API Keys](https://img.shields.io/badge/Search%20Engines-41%20Zero--Key-0b43a0.svg)](#1-41-zero-api-key-search-engines)
 [![MCP Server](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-3730a3.svg)](#4-model-context-protocol-stdio-mcp-server--fanout-mcp--cli-diagnostics)

@@ -67,6 +67,7 @@ export function createBackgroundMessageHandler(
   transport: FetchTransport = new NativeFetchTransport()
 ) {
   let creatingOffscreen: Promise<void> | null = null;
+  const requests = new Map<string, AbortController>();
 
   async function ensureOffscreenDocument(): Promise<void> {
     if (!extChrome.offscreen) return;
@@ -103,18 +104,32 @@ export function createBackgroundMessageHandler(
       return false;
     }
 
+    const requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+    if (msg.type === "FANOUT_TRANSPORT_CANCEL") {
+      requests.get(requestId)?.abort();
+      sendResponse({ ok: true });
+      return false;
+    }
     if (msg.type === "FANOUT_TRANSPORT_FETCH") {
+      if (requests.has(requestId)) {
+        sendResponse({ ok: false, error: "Duplicate request" });
+        return false;
+      }
       try {
         const req = msg.request as TransportRequest | undefined;
         assertHttpOrHttpsUrl(req?.url);
+        const controller = new AbortController();
+        if (requestId) requests.set(requestId, controller);
         void transport
-          .request(req!)
+          .request({ ...req!, signal: controller.signal })
           .then((response) => sendResponse({ ok: true, response }))
           .catch((err) =>
             sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) })
-          );
+          )
+          .finally(() => requests.delete(requestId));
         return true;
       } catch (err) {
+        requests.delete(requestId);
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
         return false;
       }
