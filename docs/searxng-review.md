@@ -1,5 +1,7 @@
 # Provider review for fanoutJS 1.1.6
 
+This historical survey is retained for context. For 2.0.0 revision 1, see the [current provider guide](provider-guide.md) for routing constraints, health probes and preview checks.
+
 The table covers all 249 names supplied for this review. I checked them against the [SearXNG engine settings](https://github.com/searxng/searxng/blob/master/searx/settings.yml) and [engine documentation](https://docs.searxng.org/user/configured_engines.html) on December 27, 2026. Upstream availability changes over time. This comparison covers configuration and scope. A listed engine can still require credentials or fail at runtime.
 
 - **Native** identifies a fanoutJS adapter. Related adapters cover a similar service or search mode. Several names can use one adapter.

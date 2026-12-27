@@ -1,3 +1,4 @@
+import { FANOUT_USER_AGENT } from "../version.js";
 import { FanoutError } from "../errors.js";
 import { sliceToCodePointBoundary } from "../ranker/compressor.js";
 import type {
@@ -291,7 +292,7 @@ export async function fetchProviderJson<T>(
     timeoutMs: ctx.timeoutMs,
     headers: {
       Accept: "application/json",
-      "User-Agent": "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)",
+      "User-Agent": FANOUT_USER_AGENT,
       ...headers,
     },
   });

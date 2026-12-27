@@ -1,3 +1,4 @@
+import { FANOUT_USER_AGENT } from "../version.js";
 import type { EngineCategory, EngineContext, EngineDefinition, EngineId, RawEngineHit, TransportRequest } from "../types.js";
 import { assertNoMediaWikiApiError, EngineBlockedError, resolveWikimediaLanguageLabel } from "./open-api-engines.js";
 
@@ -6,7 +7,7 @@ export type Lookup = (query: string, ctx: EngineContext, n: number) => Promise<I
 export const params = (obj: Record<string, string | number>) =>
   new URLSearchParams(Object.entries(obj).map(([k, v]) => [k, String(v)])).toString();
 const plain = (s: string) => String(s ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-const userAgent = "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)";
+const userAgent = FANOUT_USER_AGENT;
 
 export function adapter(id: EngineId, category: EngineCategory, lookup: Lookup, safe = false, keyed = false): EngineDefinition {
   return {

@@ -1,3 +1,4 @@
+import { FANOUT_USER_AGENT } from "../version.js";
 import { RedirectNotFollowedError } from "../errors.js";
 import {
   isIpLiteralHostname,
@@ -19,16 +20,18 @@ export function extractCharsetFromContentType(contentType: string): string {
   return raw || "utf-8";
 }
 
-const DEFAULT_USER_AGENT = "fanoutJS/2.0.0 (+https://github.com/sckid1108/fanoutJS)";
+const DEFAULT_USER_AGENT = FANOUT_USER_AGENT;
 
 function decodeBody(bytes: Uint8Array, type: string): string {
   let charset = extractCharsetFromContentType(type);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) charset = "utf-16le";
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = "utf-16be";
   else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) charset = "utf-8";
-  else if (!/;\s*charset\s*=/i.test(type) && /html/i.test(type)) {
+  else if (!/;\s*charset\s*=/i.test(type)) {
     const head = new TextDecoder().decode(bytes.subarray(0, 1024));
-    charset = head.match(/<meta\b[^>]*?\bcharset\s*=\s*["']?([a-z0-9._-]+)/i)?.[1] ?? charset;
+    const xml = head.match(/^\s*<\?xml\s+[^?>]*\bencoding\s*=\s*["']([a-z0-9._-]+)["']/i);
+    if (xml) charset = xml[1];
+    else if (/html/i.test(type)) charset = head.match(/<meta\b[^>]*?\bcharset\s*=\s*["']?([a-z0-9._-]+)/i)?.[1] ?? charset;
   }
   try { return new TextDecoder(charset).decode(bytes); }
   catch { return new TextDecoder().decode(bytes); }

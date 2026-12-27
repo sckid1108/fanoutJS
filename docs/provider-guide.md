@@ -1,5 +1,11 @@
 # fanoutJS 2.0.0 search configuration
 
+## Revision 1 behavior
+
+Inspect `response.routing` and `response.engineOutcomes` for each request. A health check reports endpoint behavior for one canary query. Test a representative query and inspect the actual page or picture before drawing conclusions about relevance. Node requests identify fanoutJS by version. Rate limits, challenge pages and empty results vary by source.
+
+An explicit allowlist wins over adaptive routing. Incompatible presets and categories fail before dispatch. Signed values such as `-12V` and flags such as `-O3` remain part of the subject. A standalone exclusion such as `-car` filters matching words in the available metadata. It cannot exclude every related concept. Weak web matches carry `confidence: "partial"` and a warning. Image matching keeps subject and model constraints. Preview callbacks share a deadline and receive an abort signal.
+
 ## Keyless operation
 
 ```js

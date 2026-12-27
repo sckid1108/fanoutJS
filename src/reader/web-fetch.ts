@@ -17,7 +17,7 @@ import {
 } from "../cache/order-tracker.js";
 import { cloneCachePayload } from "../cache/stores.js";
 import { exportFetchedDocument } from "../export/formatters.js";
-import { canonicalizeUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
+import { canonicalizeResourceUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
 import type {
   LocalDocumentIndex,
   LocalIndexCausalTicket,
@@ -597,7 +597,7 @@ export function isPageCacheEntrySupersededInMemory(
 ): boolean {
   if (!orderDomain) return false;
   const urlKey = `${nsPrefix}${normalizedUrl}`;
-  const canonUrl = canonicalizeUrl(finalUrl ?? normalizedUrl);
+  const canonUrl = canonicalizeResourceUrl(finalUrl ?? normalizedUrl);
   const canonKey = `${nsPrefix}${canonUrl}`;
   return (
     (orderDomain.latestKeySeq.get(cacheKey) ?? 0) > entrySeq ||
@@ -653,7 +653,7 @@ function doesCachedSearchDependOnCanonicalUrls(
         return true;
       }
       const norm = hit.url ? normalizeHttpUrl(hit.url) : null;
-      if (norm && targetCanons.has(canonicalizeUrl(norm))) {
+      if (norm && targetCanons.has(canonicalizeResourceUrl(norm))) {
         return true;
       }
     }
@@ -762,8 +762,8 @@ async function invalidateCachedPageAndDependentEntries(params: {
       }
       const entryFinal = normalizeHttpUrl(entry.value?.finalUrl ?? "");
       const entryReq = normalizeHttpUrl(entry.value?.url ?? entry.normalizedQuery ?? "");
-      const finalCanon = entryFinal ? canonicalizeUrl(entryFinal) : "";
-      const reqCanon = entryReq ? canonicalizeUrl(entryReq) : "";
+      const finalCanon = entryFinal ? canonicalizeResourceUrl(entryFinal) : "";
+      const reqCanon = entryReq ? canonicalizeResourceUrl(entryReq) : "";
       if (
         (finalCanon && targetCanons.has(finalCanon)) ||
         (reqCanon && targetCanons.has(reqCanon))
@@ -853,8 +853,8 @@ export async function applyOrderedPageInvalidation(params: {
     if (orderTicket.isExpired()) return;
 
     const safeFinalHttp = finalUrl ? normalizeHttpUrl(finalUrl) : null;
-    const reqCanon = canonicalizeUrl(normalizedUrl);
-    const finalCanon = safeFinalHttp ? canonicalizeUrl(safeFinalHttp) : reqCanon;
+    const reqCanon = canonicalizeResourceUrl(normalizedUrl);
+    const finalCanon = safeFinalHttp ? canonicalizeResourceUrl(safeFinalHttp) : reqCanon;
     const targetCanons = new Set<string>([reqCanon, finalCanon]);
 
     const urlScopeKey = `${nsPrefix}${normalizedUrl}`;
@@ -947,7 +947,7 @@ function doesCachedSearchHaveStaleReplacedPage(
         (hit.canonicalUrl && targetCanons.has(hit.canonicalUrl)) ||
         (() => {
           const norm = hit.url ? normalizeHttpUrl(hit.url) : null;
-          return Boolean(norm && targetCanons.has(canonicalizeUrl(norm)));
+          return Boolean(norm && targetCanons.has(canonicalizeResourceUrl(norm)));
         })();
       if (!matchesCanon) continue;
       if (forceFresh || hit.fetchedMarkdown !== incomingMarkdown) {
@@ -986,7 +986,7 @@ async function invalidateStaleDestinationAliasesOnReplace(params: {
   try {
     const rawNs = rawNamespaceFromNsPrefix(nsPrefix);
     const targetCanons = new Set<string>([
-      canonicalizeUrl(normalizedUrl),
+      canonicalizeResourceUrl(normalizedUrl),
       finalCanon,
     ]);
     const queryDependents = (cache as OrderAwareCacheStore)[
@@ -1013,7 +1013,7 @@ async function invalidateStaleDestinationAliasesOnReplace(params: {
         const existingFinal = normalizeHttpUrl(
           existing.value?.finalUrl ?? existing.value?.url ?? ""
         );
-        if (!existingFinal || canonicalizeUrl(existingFinal) !== finalCanon) {
+        if (!existingFinal || canonicalizeResourceUrl(existingFinal) !== finalCanon) {
           continue;
         }
 
@@ -1225,7 +1225,7 @@ export async function publishOrderedPageAndIndex(params: {
   }
 
   const fetchSeq = orderTicket.seq;
-  const finalCanon = canonicalizeUrl(cleanDoc.finalUrl || normalizedUrl);
+  const finalCanon = canonicalizeResourceUrl(cleanDoc.finalUrl || normalizedUrl);
   const urlScopeKey = `${nsPrefix}${normalizedUrl}`;
   const canonScopeKey = `${nsPrefix}${finalCanon}`;
   const supersedeQuery = {
@@ -1469,6 +1469,7 @@ export async function executeWebFetch(
   deps: {
     transport: FetchTransport;
     dom: DomParserProvider;
+    readerWorkerUrl?: URL;
     settings: FanoutSettings;
     cache?: CacheStore;
     cacheNamespace?: string;
@@ -1819,7 +1820,7 @@ export async function executeWebFetch(
         res,
         normalizedUrl,
         candidateFinalUrl,
-        { dom: deps.dom },
+        { dom: deps.dom, readerWorkerUrl: deps.readerWorkerUrl },
         {
           charThreshold: effectiveCharThreshold,
           includeLinks: effectiveIncludeLinks,
@@ -1894,36 +1895,50 @@ export async function executeWebFetch(
   }
 }
 
-/**
- * Shared media-type classifier, binary payload guard, and readable document constructor
- * reused across both `webFetch` and `webCrawl` (Ponytail Track B & Finding 14).
- */
+/** A standalone Node build can locate its worker. Bundled hosts can supply a file URL. */
+export function resolveReaderWorker(dom: DomParserProvider, configured?: URL): URL | undefined {
+  if (typeof process === "undefined" || !process.versions?.node) return;
+  if (configured) return configured;
+  if (dom instanceof IsomorphicDomParser && dom.workerCompatible &&
+      import.meta.url?.endsWith("/reader/web-fetch.js")) return new URL("./extract-worker.js", import.meta.url);
+  return;
+}
+
 export async function extractWithinBudget(
   deadline: number, signal: AbortSignal | undefined,
   ...args: Parameters<typeof extractDocumentFromTransportResponse>
 ): Promise<FetchedDocument> {
   const [res, url, finalUrl, deps, opts] = args;
-  if (res.text.length < 96000 || !/html/i.test(res.contentType) || !import.meta.url?.endsWith("/reader/web-fetch.js")
-      || typeof process === "undefined" || !process.versions?.node || !(deps.dom instanceof IsomorphicDomParser)
-      || !deps.dom.workerCompatible) return extractDocumentFromTransportResponse(...args);
+  const workerUrl = resolveReaderWorker(deps.dom, deps.readerWorkerUrl);
+  if (!workerUrl || res.text.length < 96000 || !/html|^\s*$/i.test(res.contentType || "")) {
+    return extractDocumentFromTransportResponse(...args);
+  }
   const spec = "node:worker_threads";
   const { Worker } = await import(/* @vite-ignore */ spec) as typeof import("node:worker_threads");
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new Error("Reader timeout");
-  const worker = new Worker(new URL("./extract-worker.js", import.meta.url), {
-    workerData: [{ ...res, headers: {} }, url, finalUrl, opts], execArgv: []
-  });
+  let worker: import("node:worker_threads").Worker | undefined;
   try {
-    const result = new Promise<FetchedDocument>((resolve, reject) => {
-      worker.once("message", resolve);
+    // Start only after the deadline guard has admitted the work. Promise.race observes late exits.
+    const doc = await raceReaderDeadline(() => new Promise<FetchedDocument>((resolve, reject) => {
+      worker = new Worker(workerUrl, {
+        workerData: [{ ...res, headers: {} }, url, finalUrl, opts], execArgv: []
+      });
+      worker.once("message", ({doc, error}) => {
+        if (!error) return resolve(doc);
+        if (error.name === "UnsupportedMediaTypeError") {
+          reject(new UnsupportedMediaTypeError(error.contentType, error.url, error.message));
+        } else {
+          reject(Object.assign(new FanoutError(error.message), {name: error.name}));
+        }
+      });
       worker.once("error", reject);
       worker.once("exit", () => reject(new Error("Reader worker stopped")));
-    });
-    const doc = await raceReaderDeadline(() => result, deadline, remaining, url, signal);
+    }), deadline, remaining, url, signal);
     Object.defineProperty(doc, RAW_RESPONSE_DIGEST_SYMBOL, { value: computeRawBodyDigest(res.contentType, res.text) });
     return doc;
   } finally {
-    await worker.terminate();
+    await worker?.terminate();
   }
 }
 
@@ -1931,7 +1946,7 @@ export function extractDocumentFromTransportResponse(
   res: TransportResponse,
   normalizedUrl: string,
   safeFinalUrl: string,
-  deps: { dom: DomParserProvider },
+  deps: { dom: DomParserProvider; readerWorkerUrl?: URL },
   opts: {
     charThreshold: number;
     includeLinks: boolean;

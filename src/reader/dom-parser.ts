@@ -59,6 +59,15 @@ export class IsomorphicDomParser implements DomParserProvider {
         "text/html"
       );
     }
+    // Headless parsers can use the first fragment element as the root.
+    // Reading .body on that element would hide its text and its siblings.
+    if (doc.documentElement.localName.toLowerCase() !== "html") {
+      const hasShell = doc.querySelector("head, body");
+      return parser.parseFromString(
+        hasShell ? `<html>${html}</html>` : `<html><body>${html}</body></html>`,
+        "text/html"
+      );
+    }
     return doc;
   }
 

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.0.0 revision 1](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.1) - 2026-12-27
+
+The package and extension versions remain 2.0.0. Install from the `v2.0.0+rev.1` tag or its release assets for these changes. The original `v2.0.0` tag remains available.
+
+### Fixed
+
+- Scan HTML without retrying incomplete tag names, preserve short HTML fragments and valid optional end tags, and skip inline scripts. Apply the same structural limits to link discovery and report skipped maps.
+- Start the Node reader worker inside the deadline guard, retain error types and handle large pages without a declared content type. Read XML encoding declarations and preserve tables with row headers.
+- Restore older indexes even above the current capacity. Block further growth beyond the limits while permitting recovery and size reductions. Export `IndexCapacityError`.
+- Keep signed technical values, compiler flags and component families in search. Retain limited partial web matches, preserve image constraints, improve plural matching and prefer exact titles.
+- Merge HTTP and HTTPS search duplicates while preserving page identity in caches, crawling and the local index. Use HTTPS for display only when supplied by a result.
+- Validate numeric map and crawl inputs before I/O. Reject empty provider intersections, report static routing and bound preview checks by the search deadline.
+
+### Added
+
+- Read per-query diagnostics from `response.routing`. Check `getStatus().readerWorkerAvailable` for worker configuration or provide a trusted local `readerWorkerUrl` to a bundled Node client.
+- Added regression coverage for the reader, search, cache boundaries, persistence, transport and preview cancellation. See the [migration guide](docs/MIGRATION.md).
+
 ## [2.0.0] - 2026-12-27
 
 - The [migration guide](docs/MIGRATION.md) covers the smaller root API, `/compat` and explicit provider lists.

@@ -21,9 +21,11 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 
 ---
 
-## Upgrading to 2.0
+## Installing 2.0.0 revision 1
 
-Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0) for installs without build scripts.
+The revision tag is `v2.0.0+rev.1`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
+
+Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.1) for installs without build scripts.
 
 ~~~js
 import { FanoutClient } from "@argon/fanout-js";
@@ -54,7 +56,7 @@ const images = await client.webSearch("Saturn V", { preset: "images" })
 See [provider configuration, budgets and verification](docs/provider-guide.md) and the [249-entry SearXNG review](docs/searxng-review.md).
 
 ### 2. Full-Page Markdown Reader (`webFetch`)
-- Passes URLs through `DOMParser` (`window.DOMParser` in browsers/WebView2 or `linkedom` in Node.js) -> relative-URL normalization -> pre-Readability code-fence language preservation -> `@mozilla/readability` (with semantic `<main>`/`<article>` fallback when technical tables or code blocks would be lost) -> `turndown` + `turndown-plugin-gfm`.
+- Passes URLs through `DOMParser` (`window.DOMParser` in browsers/WebView2 or the packaged Linkedom parser in Node.js) -> relative-URL normalization -> pre-Readability code-fence language preservation -> `@mozilla/readability` (with semantic `<main>`/`<article>` fallback when technical tables or code blocks would be lost) -> `turndown` + `turndown-plugin-gfm`.
 - Also extracts pretty-printed JSON (`application/json`, `application/*+json`), RSS 2.0, Atom (with inherited `xml:base` and `rel="alternate"`), RDF, generic XML, and plain text, while rejecting binary media (`application/pdf`, archives, images, executables) via `UnsupportedMediaTypeError`.
 
 ### 3. Weighted RRF Fusion + Unicode/CJK Okapi BM25 Compression + Causal Cache
@@ -107,7 +109,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 ```json
 {
   "dependencies": {
-    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0"
+    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.1"
   }
 }
 ```
@@ -116,7 +118,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 
 ### 2. Search, Read Full Pages, and Export (`Node.js` / `Bun` / `Deno`)
 
-Use `await FanoutClient.create()` in non-browser runtimes: it automatically uses connection-pinned `NativeFetchTransport` (no CORS restrictions) and resolves `linkedom`'s `DOMParser` when `window.DOMParser` is absent.
+Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-1).
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -134,7 +136,7 @@ const fanout = await FanoutClient.create({ settingsYaml });
 const search: WebSearchResponse = await fanout.webSearch(
   "mozilla readability turndown typescript",
   {
-    preset: "agent", // "agent" | "open_apis" | "general" | "dev" | "science" | "packages" | "news" | "media" | "all"
+    preset: "agent", // "agent" | "open_apis" | "general" | "dev" | "science" | "packages" | "news" | "images" | "media" | "all"
     deepReadTopN: 3,
     maxOutputTokens: 1200,
     freshness: "auto", // "auto" | "live" | "current" | "evergreen"
@@ -143,6 +145,7 @@ const search: WebSearchResponse = await fanout.webSearch(
   }
 );
 
+console.log(search.routing?.attempted, search.warnings);
 console.log(search.formattedOutput);
 console.log(`Saved ${search.tokenSavingsPct}% tokens across ${search.enginesUsed.length} engines`);
 

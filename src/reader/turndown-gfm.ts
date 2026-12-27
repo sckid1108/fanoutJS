@@ -174,11 +174,14 @@ export function htmlToCleanMarkdown(
   });
 
   service.use(gfm);
-  // linkedom has no HTMLTableElement.rows. Avoid mutating any DOM prototypes.
+  // Inspect the first row directly so native DOM and Linkedom use the same rule.
   service.addRule("portableTable", {
-    filter: node => node.nodeName === "TABLE" && !(node as HTMLTableElement).rows,
+    filter: node => node.nodeName === "TABLE",
     replacement(content, node) {
-      return (node as Element).querySelector("tr th") ? "\n\n" + content.trim() + "\n\n" : (node as Element).outerHTML;
+      const first = (node as Element).querySelector("tr");
+      // Pipe tables require a complete header row. Keep row headers as HTML.
+      const header = first && first.children.length && Array.from(first.children).every(cell => cell.nodeName === "TH");
+      return header && /^[ \t]*\|?[ \t]*:?-{3,}/m.test(content) ? "\n\n" + content.trim() + "\n\n" : (node as Element).outerHTML;
     }
   });
 

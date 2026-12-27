@@ -1,3 +1,4 @@
+import { FanoutError } from "../errors.js";
 import {
   CACHE_LOAD_DURABLE_SNAPSHOT_SYMBOL,
   CACHE_SAVE_DURABLE_SNAPSHOT_SYMBOL,
@@ -11,7 +12,7 @@ import {
   fitItemsWithinTokenBudget,
   fitJsonCollectionWithinTokenBudget,
 } from "../export/formatters.js";
-import { canonicalizeUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
+import { canonicalizeResourceUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
 import { tokenizeForBm25 } from "../ranker/bm25.js";
 import {
   compressDocumentForQuery,
@@ -390,7 +391,9 @@ export interface LocalDocumentIndexOptions {
  * runs identically in Node.js, browsers, Manifest V3 service workers, WebView2, and TinyJS,
  * and supports atomic JSON / durable `CacheStore` persistence for instant offline retrieval.
  */
-class IndexCapacityError extends RangeError {}
+export class IndexCapacityError extends FanoutError {
+  override readonly name = "IndexCapacityError";
+}
 
 export class LocalDocumentIndex {
   private documents = new Map<string, IndexedLocalDocument>();
@@ -630,7 +633,7 @@ export class LocalDocumentIndex {
     }
     this.sweepExpiredCausalTickets(Date.now());
     const httpUrl = normalizeHttpUrl(trimmed);
-    const canon = httpUrl ? canonicalizeUrl(httpUrl) : normalizeLocalUri(trimmed) ?? trimmed;
+    const canon = httpUrl ? canonicalizeResourceUrl(httpUrl) : normalizeLocalUri(trimmed) ?? trimmed;
     const hasExistingEntry = this.canonicalToId.has(canon) || this.documents.has(trimmed);
 
     // Avoid allocating markers on an empty/unaffected index when no pending writers exist (F15)
@@ -776,7 +779,7 @@ export class LocalDocumentIndex {
     const normalizedLocalId = normalizeLocalUri(rawId);
 
     const canonicalUrl = normalizedHttp
-      ? canonicalizeUrl(normalizedHttp)
+      ? canonicalizeResourceUrl(normalizedHttp)
       : normalizedLocalUrl ??
         normalizedLocalId ??
         `local://${rawId || slugifyId(title || markdown.slice(0, 48))}`;
@@ -897,7 +900,8 @@ export class LocalDocumentIndex {
     const replaced = new Set([existingDirect, existingByCanonDoc].filter((x): x is IndexedLocalDocument => !!x));
     let projected = this.storedBytes + this.bytes(doc);
     for (const old of replaced) projected -= this.bytes(old);
-    if (projected > this.maxBytes || this.documents.size - replaced.size >= this.maxDocuments) {
+    const nextCount = this.documents.size - replaced.size + 1;
+    if (projected > Math.max(this.storedBytes, this.maxBytes) || nextCount > Math.max(this.documents.size, this.maxDocuments)) {
       throw new IndexCapacityError("Local index capacity exceeded");
     }
     // Now that ALL validation and derived fields succeeded without throwing, atomically replace any prior record (R14)
@@ -951,7 +955,7 @@ export class LocalDocumentIndex {
     const targetUrl = doc.finalUrl || doc.url;
     const normalizedHttp = normalizeHttpUrl(targetUrl);
     const canon = normalizedHttp
-      ? canonicalizeUrl(normalizedHttp)
+      ? canonicalizeResourceUrl(normalizedHttp)
       : normalizeLocalUri(targetUrl) ?? targetUrl;
 
     const existingId = this.canonicalToId.get(canon);
@@ -1108,7 +1112,7 @@ export class LocalDocumentIndex {
       return true;
     }
     const httpUrl = normalizeHttpUrl(key);
-    const canon = httpUrl ? canonicalizeUrl(httpUrl) : normalizeLocalUri(key) ?? key;
+    const canon = httpUrl ? canonicalizeResourceUrl(httpUrl) : normalizeLocalUri(key) ?? key;
     const mappedId = this.canonicalToId.get(canon);
     if (mappedId) {
       const mappedDoc = this.documents.get(mappedId);
@@ -1128,7 +1132,7 @@ export class LocalDocumentIndex {
     const direct = this.documents.get(key);
     if (direct) return cloneIndexedDoc(direct);
     const httpUrl = normalizeHttpUrl(key);
-    const canon = httpUrl ? canonicalizeUrl(httpUrl) : normalizeLocalUri(key) ?? key;
+    const canon = httpUrl ? canonicalizeResourceUrl(httpUrl) : normalizeLocalUri(key) ?? key;
     const mappedId = this.canonicalToId.get(canon);
     if (mappedId) {
       const found = this.documents.get(mappedId);
@@ -1371,7 +1375,11 @@ export class LocalDocumentIndex {
       throw new Error("Invalid SerializedLocalDocumentIndex payload.");
     }
 
-    const staged = new LocalDocumentIndex({maxDocuments:this.maxDocuments, maxBytes:this.maxBytes});
+    // Restore older snapshots in full, then enforce the configured limits on growth.
+    const staged = new LocalDocumentIndex({
+      maxDocuments: Math.max(this.maxDocuments, data.documents.length),
+      maxBytes: Number.MAX_SAFE_INTEGER
+    });
     for (let i = 0; i < data.documents.length; i++) {
       const rawDoc = data.documents[i] as Partial<IndexedLocalDocument> | null | undefined;
       if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {

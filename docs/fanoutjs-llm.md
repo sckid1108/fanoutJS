@@ -6,13 +6,17 @@
 
 ---
 
+## Revision 1 integration checks
+
+Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 1 deployment](MIGRATION.md#revision-1).
+
 ## 1. Runtime & Entry-Point Decision Matrix
 
 Select the initialization pattern matching your target execution environment:
 
 | Target Runtime | Import Specifier | Client Instantiation | CORS / Network Behavior |
 |---|---|---|---|
-| **Node.js / Bun / Deno / CLI** | `@argon/fanout-js` | `await FanoutClient.create(config)` | Native OS `fetch()`; zero CORS blocks; auto-loads `linkedom` `DOMParser`. |
+| **Node.js / Bun / Deno / CLI** | `@argon/fanout-js` | `await FanoutClient.create(config)` | The Node factory loads the bundled DOM runtime. Node uses a connection-pinned transport. |
 | **Unpacked MV3 Extension Page** | `@argon/fanout-js` | `new FanoutClient()` | Native DOM and fetch. Opaque redirects raise `RedirectNotFollowedError`. |
 | **TinyJS and WebView2** | Backend bundle | `client.withTransport(t)` | Use an injected DOM parser and enforce redirects in the backend. |
 | **Standard Browser SPA (no ext)** | `@argon/fanout-js` | `new FanoutClient(config)` | Subject to browser CORS: pass `preset: "open_apis"` (or CORS-enabled engines) and `deepReadTopN: 0`. |
@@ -24,9 +28,9 @@ Select the initialization pattern matching your target execution environment:
 ## 2. Hard Invariants & Anti-Hallucination Rules (MUST FOLLOW)
 
 1. **Use `await FanoutClient.create()` in Node/CLI**:
-   - `new FanoutClient()` is synchronous and expects `globalThis.DOMParser` unless `config.dom` is explicitly provided. In Node.js/Bun/Deno, ALWAYS call `await FanoutClient.create(config)` so `IsomorphicDomParser.create()` resolves `linkedom`.
+   - `new FanoutClient()` is synchronous and expects `globalThis.DOMParser` unless `config.dom` is explicitly provided. In Node.js/Bun/Deno, ALWAYS call `await FanoutClient.create(config)` so `IsomorphicDomParser.create()` loads the bundled parser.
 2. **Never Import `@argon/fanout-js/mcp` in Browser Bundles**:
-   - `@argon/fanout-js` (`dist/index.js`) uses 100% Web-standard APIs. `@argon/fanout-js/mcp` (`dist/cli/fanout-mcp.js`) imports `node:fs` and `node:process` and is strictly for Node CLI / `stdio` MCP processes. When bundling `@argon/fanout-js` for browsers/WebView2 with `esbuild`, pass `--platform=browser --format=esm --external:linkedom`.
+   - `@argon/fanout-js` (`dist/public.js`) selects the reader and transport for its runtime. `@argon/fanout-js/mcp` (`dist/cli/fanout-mcp.js`) imports `node:fs` and `node:process` and is strictly for Node CLI / `stdio` MCP processes. When bundling `@argon/fanout-js` for browsers/WebView2 with `esbuild`, pass `--platform=browser --format=esm`.
 3. **Strict Engine & YAML Validation (No Silent Fallbacks)**:
    - All 60 default engines require **zero API keys** (`requiresKey: false`).
    - Passing an unknown or empty `engines` override (e.g. `engines: "ddg"` or `engines: "braveapi"` or `engines: []`) throws an `Error` immediately before any network call. Use exact `EngineId` literals from Section 5 (`"duckduckgo"`, `"duckduckgo_extra"`, `"brave"`, etc.).

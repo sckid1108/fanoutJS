@@ -165,6 +165,18 @@ function normalizeSpaRouteHash(hash: string): string {
  * while stripping ordinary section anchors and tracking parameters.
  */
 export function canonicalizeUrl(rawUrl: string): string {
+  const canonical = canonicalizeResourceUrl(rawUrl);
+  if (!canonical.startsWith("http://")) return canonical;
+  try {
+    // Only collapse default ports for search grouping, never upgrade a network request.
+    const url = new URL(canonical);
+    if (!url.port) url.protocol = "https:";
+    return url.href;
+  } catch { return canonical; }
+}
+
+/** Page identity for traversal, local documents and cache invalidation retains the scheme. */
+export function canonicalizeResourceUrl(rawUrl: string): string {
   const unwrapped = unwrapSearchRedirectUrl(rawUrl.trim());
   try {
     const u = new URL(unwrapped);

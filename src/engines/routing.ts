@@ -25,9 +25,15 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
   const image = preset === "images" || (preset === "agent" &&
     /^(?:(?:please |can you |could you )?(?:show|find|get|display)(?: me)? )?(?:some |a |an )?(?:pictures?|photos?|images?) (?:of|for) /i.test(query));
   const subject = image ? query.replace(/^.*?\b(?:pictures?|photos?|images?)\s+(?:of|for)\s+/i, "").trim() || query : query;
-  const negatives = Array.from(subject.matchAll(/(?:^|\s)-([\p{L}\p{N}]+)/gu), x => stem(x[1]));
+  // Numeric signs and compiler switches are subjects. Only standalone words are exclusions.
+  const exclude = /(?:^|\s)-(\p{L}{3,})(?=\s|$)/gu;
+  const negatives = Array.from(subject.matchAll(exclude), x => stem(x[1]));
   const termsSubject = image ? subject : subject.replace(/^(?:如何|怎么|怎樣|怎样)(?=\p{Script=Han})/u, "");
-  const all = tokens(termsSubject.replace(/(?:^|\s)-[\p{L}\p{N}]+/gu, " "));
+  const all = tokens(termsSubject.replace(exclude, " "));
+  if (!image && /^(?:top\s+)?\d+\s+(?:best|top)\b|^top\s+\d+\s/i.test(termsSubject)) {
+    const at = all.findIndex(w => /^\d+$/.test(w));
+    if (at >= 0) all.splice(at, 1);
+  }
   const terms = all.filter(w => image ? !["a","an","the","of","for","on","in","at","and","with","photos","images","pictures"].includes(w) : !filler.has(w));
   const words = [...new Set((terms.length ? terms : all).map(stem))];
   const contains = (s: string, w: string) => s.includes(" " + w + " ") ||
@@ -40,7 +46,9 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     const mdn = host === "developer.mozilla.org";
     const text = image ? title : title + tokens(hit.snippet).map(stem).join(" ") + " " + (mdn ? "javascript " : "");
     if (negatives.some(w => contains(text, w))) return 0;
-    const missing = words.filter(w => !contains(text, w));
+    const family = (word: string) => !image && /^[a-z]+\d{3,}$/.test(word) &&
+      title.split(" ").some(t => t.startsWith(word) && /^[a-z]{1,3}$/.test(t.slice(word.length)));
+    const missing = words.filter(w => !contains(text, w) && !family(w));
     if (!words.length || missing.some(w => w.length === 1 || (/\p{N}/u.test(w) && (image || !/^(19|20)\d\d$/.test(w))))) return 0;
     if (image && missing.length > Math.floor(words.length / 5)) return 0;
     if (!image && missing.length) {
@@ -54,7 +62,9 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
         return pairs >= Math.floor(w.length / 2);
       });
       if (compound && (matched.length || words.length === 1)) return 0.85;
-      if (!matched.some(w => contains(title,w)) || (!identifier && matched.length < 2)) return 0;
+      if (!matched.some(w => contains(title,w) || family(w))) return 0;
+      // Retain one-term corrections as low-confidence web results only when no strong hit survives.
+      if (!identifier && matched.length < 2) return words.length === 2 ? 0.4 : 0;
       if (matched.length < words.length * 0.4 && !identifier) return 0;
       return 0.8;
     }
@@ -64,7 +74,7 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     if (image && hit.engine === "wikicommons_images" && words.length === 1 && !leadingSubject) return 0;
     // A taxon like "blue whale catfish" is a different animal from a blue whale.
     if (image && hit.engine === "inaturalist" && title !== phrase) return 0;
-    const titleHits = words.filter(w => contains(title, w)).length;
+    const titleHits = words.filter(w => contains(title, w) || family(w)).length;
     if (!titleHits && (image || !text.includes(phrase))) return 0;
     const transactional = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/i.test(query);
     const intentHit = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/.test(title);
@@ -73,7 +83,11 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
       words.some(w => w.length > 2 && host.split(".").includes(w)));
     const merchandise = !image && /\b(poster|merchandise|wallpaper|coupon|collectible|shirt|gift)\b/.test(title)
       && !/\b(poster|merchandise|wallpaper|coupon|collectible|shirt|gift)\b/.test(subject);
-    const authority = /(?:^|\.)(?:gov|edu|gov\.uk|developer\.mozilla\.org|docs\.python\.org)$/.test(host);
+    // A domain boost must not promote an off-site copy above a primary title match.
+    const copy = !image && /\bwikipedia\b/i.test(hit.title) && !/(^|\.)wikipedia\.org$/.test(host);
+    const exactHeading = !image && title.startsWith(phrase) &&
+      tokens(hit.title.split(/\s+[|–—-]\s+/u, 1)[0]).map(stem).join(" ") === words.join(" ");
+    const authority = !copy && /(?:^|\.)(?:gov|edu|gov\.uk|developer\.mozilla\.org|docs\.python\.org)$/.test(host);
     const aggregator = !image && (hit.engine === "wikidata" || host === "news.google.com");
     const focus = image ? 0 : all.filter(w => filler.has(w) && w.length > 3 && contains(text, stem(w))).length;
     if (image && /\b(?:anniversary|celebration|commemoration|reunion|logo|merchandise)\b/i.test(hit.title)
@@ -95,7 +109,7 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
       && !/\b(gear|cockpit|engines?|windows?|patch|parts?|replica|model|display|boosters?|production|wheels?|interior|manual|diagram)\b/i.test(subject);
     return 1 + titleHits / words.length + (primaryDocs ? 1.8 : 0) - (merchandise ? 2 : 0) + (title === phrase ? 1.5 : title.includes(phrase) ? 0.6 : 0)
       + (tutorial ? 1.5 : 0) - (supportThread ? 3 : 0) + (guide && primaryDocs ? 2 : 0)
-      + (authority ? 1.5 : 0) - (aggregator ? 1.2 : 0) + Math.min(2, focus) * 0.45 + (official ? 2.5 : 0)
+      + (authority ? 1.5 : 0) + (exactHeading ? 1.8 : 0) - (aggregator || copy ? 1.2 : 0) + Math.min(2, focus) * 0.45 + (official ? 2.5 : 0)
       + (entity || reference ? 2 : 0) + (image && leadingSubject ? 0.8 : 0) - (detail ? 2.4 : 0) - (missing.length ? 1.5 : 0)
       + (!image && transactional && intentHit ? 3 : 0)
       + (!image && /\bclinical trial\b/i.test(query) && title.includes(" clinical trial ") ? 1.6 : 0)
