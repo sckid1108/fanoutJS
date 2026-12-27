@@ -8,6 +8,10 @@ This document compares **[`fanoutJS` (`@argon/fanout-js`)](https://github.com/sc
 
 ---
 
+## fanoutJS 2.0.0 revision 1
+
+This comparison describes the original provider survey. Revision 1 keeps 60 default keyless providers and adds request-level routing diagnostics. Node ships a bundled DOM parser and an extraction worker. Browser pages use native DOM parsing. Queries are disclosed to selected providers. An explicit engine allowlist limits which providers a request can reach.
+
 ## 1. Architectural Positioning
 
 All three projects share a foundational principle: **query independent and public upstream search engines concurrently without per-query commercial search API keys, deduplicate and fuse results transparently, and keep user/agent search private and self-controlled.**
@@ -57,7 +61,7 @@ flowchart LR
 | **Model Context Protocol (MCP)** | **Built-in (`fanout-mcp`)**: Version-negotiated, incremental backpressure-aware, cancellable `stdio` JSON-RPC 2.0 server (8 tools) | Via third-party community MCP wrappers | **Built-in**: Native MCP server endpoint (Streamable HTTP) |
 | **OpenAI / WebLLM Function Schemas** | **Built-in**: `FANOUT_LLM_TOOLS` + `dispatchFanoutToolCall` (`AbortSignal`-aware) | Not built-in | REST JSON endpoints + MCP tools |
 | **SSRF & `robots.txt` Security** | Node connection-time DNS/IP socket pinning, browser `redirect: "manual"` opaque guard, fail-closed UTF-8 RFC 9309 `robots.txt` | Outgoing proxy isolation, `LinkToken`, bot protection, privacy image proxy | SSRF host/IP filtering, `robots.txt` compliance, native Rust memory safety |
-| **Cache Consistency & Paraphrase Reuse** | Causal `writeSeq` ordering, `O(1)` URL-dependency reverse index, deep-read version tracking, unit/currency/operator-aware paraphrase cache | Short-lived engine/HTTP response cache | Low-latency Rust in-memory / persistent caching |
+| **Cache Consistency & Paraphrase Reuse** | Causal `writeSeq` ordering, `O(1)` URL-dependency reverse index, deep-read version tracking, exact matching by default and optional paraphrase matching | Short-lived engine/HTTP response cache | Low-latency Rust in-memory / persistent caching |
 | **Export Formats** | `markdown`, `json`, `html`, `csv`, `rss` (RSS 2.0) | `html`, `json`, `csv`, `rss` | `json`, `markdown` |
 
 ---

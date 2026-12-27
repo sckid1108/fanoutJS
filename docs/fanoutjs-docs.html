@@ -948,13 +948,14 @@
           Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 60 default search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
         </p>
 
+        <p>Revision 1 adds per-request <code>routing</code>, typed index capacity errors and bounded preview checks. Search grouping merges default-port HTTP and HTTPS duplicates. Page storage and crawling preserve their separate identities. Large Node reads use the configured worker. The inline reader and the mapper share HTML limits. See the <a href="./MIGRATION.md#revision-1">revision guide</a>.</p>
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 2.0.0</span>
+          <span class="meta-item"><strong>Version:</strong> 2.0.0 revision 1</span>
           <span class="meta-item"><strong>Search Providers:</strong> 60 keyless plus optional adapters</span>
-          <span class="meta-item"><strong>Core Source:</strong> 30 TS modules</span>
-          <span class="meta-item"><strong>MV3 Extension:</strong> 6 files</span>
+          <span class="meta-item"><strong>Core Source:</strong> 38 TS modules</span>
+          <span class="meta-item"><strong>MV3 Extension:</strong> native DOM</span>
           <span class="meta-item"><strong>MCP Protocol:</strong> 2024-11-05 → 2025-11-25</span>
-          <span class="meta-item"><strong>Runtime Dependencies:</strong> 4</span>
+          <span class="meta-item"><strong>Runtime Dependencies:</strong> 3 plus bundled DOM</span>
         </div>
 
         <div class="callout">
@@ -1436,7 +1437,7 @@
       <section id="code-analysis" data-searchable>
         <h2>Codebase &amp; Algorithmic Analysis</h2>
         <p>
-          The library retains a four-package runtime dependency footprint (<code>@mozilla/readability</code>, <code>turndown</code>, <code>turndown-plugin-gfm</code>, and <code>linkedom</code>) with shared escaping, budget-fitting, extraction, and provider-HTTP helpers across all subsystems.
+          The three runtime packages are <code>@mozilla/readability</code>, <code>turndown</code> and <code>turndown-plugin-gfm</code>. The build packages Linkedom with its notices in <code>dist/reader</code>. Audit the source tree including development dependencies to cover that bundled code.
         </p>
 
         <h3>1. Key Scoring &amp; Budgeting Formulas</h3>
@@ -1495,7 +1496,7 @@ estimateTokens(text) = ceil(text.length / 3.8) &lt;= maxOutputTokens</code></pre
               <tr data-searchable><td><code>src/engines/scraper-engines.ts</code></td><td>Search Fan-Out</td><td>18 zero-key HTML/News/Image/Video DOM scrapers, strict <code>youtube_noapi</code> JSON parser validation, structural CAPTCHA detector.</td></tr>
               <tr data-searchable><td><code>src/fusion/canonical-url.ts</code></td><td>Fusion</td><td>Search redirect unwrapping (DDG, Google, Yahoo, UTF-8 Bing), tracking-param stripping, SPA hash route preservation.</td></tr>
               <tr data-searchable><td><code>src/fusion/rrf.ts</code></td><td>Fusion</td><td>Range-validated <code>fuseResultsWithRrf</code> weighted Reciprocal Rank Fusion + consensus scoring.</td></tr>
-              <tr data-searchable><td><code>src/reader/dom-parser.ts</code></td><td>Reader</td><td><code>IsomorphicDomParser</code> binding native <code>DOMParser</code> in browsers and lazy-loading <code>linkedom</code> in Node.</td></tr>
+              <tr data-searchable><td><code>src/reader/dom-parser.ts</code></td><td>Reader</td><td><code>IsomorphicDomParser</code> binding native <code>DOMParser</code> in browsers and loading the bundled DOM runtime in Node.</td></tr>
               <tr data-searchable><td><code>src/reader/readability-extract.ts</code></td><td>Reader</td><td>Pre-Readability code-language preservation, relative URL resolution, <code>@mozilla/readability</code> + semantic fallback.</td></tr>
               <tr data-searchable><td><code>src/reader/turndown-gfm.ts</code></td><td>Reader</td><td>GFM table/strikethrough/task conversion, multi-<code>&lt;code&gt;</code> inline adjacency, fence-safe whitespace cleanup.</td></tr>
               <tr data-searchable><td><code>src/reader/web-fetch.ts</code></td><td>Reader</td><td><code>executeWebFetch</code>, cached <code>finalUrl</code> policy revalidation, shared <code>extractDocumentFromTransportResponse</code> binary/media router.</td></tr>

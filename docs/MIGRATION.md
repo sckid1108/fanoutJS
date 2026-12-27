@@ -1,11 +1,21 @@
 # Moving from fanoutJS 1.1.6 to 2.0.0
 
+## Revision 1
+
+Install the `v2.0.0+rev.1` Git tag or its assets to update an existing 2.0.0 installation. Both builds return `FANOUT_VERSION === "2.0.0"`. For a Git dependency, use `github:sckid1108/fanoutJS#v2.0.0+rev.1` and refresh the consuming project's lockfile when upgrading.
+
+- The Node factory loads the parser from `dist/reader/dom-runtime.js`. For a bundled Node app, keep the deployed distribution intact and point `readerWorkerUrl` at its trusted local `dist/reader/extract-worker.js` as a file URL. The status flag indicates configuration, not a successful startup check. Browsers and TinyJS use the bounded inline path.
+- Stored snapshots are restored in full, even when they exceed the current document or byte limits. Only restore trusted snapshots. Back up the original, remove unnecessary entries or raise the configured limits before growing the index. A failed restore leaves the existing index unchanged. Catch `IndexCapacityError` when adding documents.
+- The search response carries `routing` with primary, backup, attempted and successful providers. Concurrent requests should use their own response. A cache hit describes the discovery that populated the entry. `getStatus().lastSearch` remains client-local.
+- A preset or category incompatible with the configured allowlist throws before contacting providers. An active allowlist with adaptive routing requested produces a warning. Preview verification runs in batches of up to three under the remaining discovery budget. Observe its abort signal in your callback.
+- Search grouping can combine default-port HTTP and HTTPS URLs. Fetch, crawl, invalidation and local document keys keep the scheme. The optional paraphrase setting, `/compat` and both MCP framing modes remain available throughout this revision.
+
 ## Installation
 
 Use Node 22.13 or newer. For development use a supported even-numbered Node release, `npm ci`, `npm run build:release` and `npm test`. Git installs need lifecycle scripts. For production with scripts disabled use the compiled archive.
 
 ~~~sh
-npm install https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0/argon-fanout-js-2.0.0.tgz
+npm install https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0%2Brev.1/argon-fanout-js-2.0.0.tgz
 ~~~
 
 The Node reader lazily loads `dist/reader/dom-runtime.js`. Linkedom is now a build dependency. This preserves the tested htmlparser2 and domutils versions in downstream installs. See `dist/reader/THIRD_PARTY.txt`. Ship the entire dist directory including the extraction worker.

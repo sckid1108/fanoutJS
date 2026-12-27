@@ -1,4 +1,4 @@
-import { canonicalizeUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
+import { canonicalizeResourceUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
 import type { CacheEntry, CacheStore } from "../types.js";
 
 export const CACHE_RESOLVE_ORDER_DOMAIN_SYMBOL = Symbol.for(
@@ -161,9 +161,9 @@ export function extractCanonicalUrlsForCacheEntry(entry: CacheEntry<unknown>): s
     const out = new Set<string>();
     const val = entry.value as { url?: string; finalUrl?: string } | null | undefined;
     const reqNorm = normalizeHttpUrl(val?.url ?? entry.normalizedQuery ?? "");
-    if (reqNorm) out.add(canonicalizeUrl(reqNorm));
+    if (reqNorm) out.add(canonicalizeResourceUrl(reqNorm));
     const finalNorm = normalizeHttpUrl(val?.finalUrl ?? "");
-    if (finalNorm) out.add(canonicalizeUrl(finalNorm));
+    if (finalNorm) out.add(canonicalizeResourceUrl(finalNorm));
     return Array.from(out);
   }
   if (key.startsWith("search:")) {
@@ -196,7 +196,7 @@ export function extractCanonicalUrlsForCacheEntry(entry: CacheEntry<unknown>): s
           out.add(hit.canonicalUrl);
         }
         const norm = hit.url ? normalizeHttpUrl(hit.url) : null;
-        if (norm) out.add(canonicalizeUrl(norm));
+        if (norm) out.add(canonicalizeResourceUrl(norm));
       }
     }
     return Array.from(out);

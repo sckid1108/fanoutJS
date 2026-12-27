@@ -300,7 +300,7 @@ export interface WebSearchOptions {
   preset?: EnginePreset;
   /** Disable routed fallback when reproducing a static preset. Explicit engine lists are always static. */
   adaptive?: boolean;
-  /** Optional trusted host check. Supply a bounded fetcher that enforces your URL and privacy policy. */
+  /** Optional trusted host check. Up to three run concurrently within the remaining discovery time. Observe the signal and enforce URL and byte limits. */
   verifyPreview?: (url: string, signal?: AbortSignal) => Promise<boolean>;
   categories?: EngineCategory[] | string;
   maxResults?: number;
@@ -326,7 +326,16 @@ export interface WebSearchOptions {
   signal?: AbortSignal;
 }
 
+export interface SearchRouting {
+  primary: EngineId[];
+  backup: EngineId[];
+  attempted: EngineId[];
+  successful: EngineId[];
+}
+
 export interface WebSearchResponse {
+  /** Discovery snapshot for this query, including the original discovery on a cache hit. */
+  routing?: SearchRouting;
   query: string;
   normalizedQuery: string;
   volatility: "live" | "current" | "evergreen";
@@ -429,6 +438,7 @@ export interface MappedSiteLink {
 }
 
 export interface WebMapResponse {
+  warnings?: string[];
   seedUrl: string;
   finalUrl: string;
   title: string;

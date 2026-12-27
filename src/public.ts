@@ -6,7 +6,7 @@ export type { FanoutClientConfig, LocalDocumentIndexOptions, Account, UsageStore
 export {
   FANOUT_VERSION, FanoutClient, EngineRegistry, NativeFetchTransport, IsomorphicDomParser,
   LocalDocumentIndex, MemoryCacheStore, ChromeStorageCacheStore, RobotsTxtPolicy,
-  FanoutError, HttpError, RedirectNotFollowedError, EngineBlockedError, UnsupportedMediaTypeError,
+  IndexCapacityError, FanoutError, HttpError, RedirectNotFollowedError, EngineBlockedError, UnsupportedMediaTypeError,
   SsrfBlockedError, RobotsBlockedError, FANOUT_LLM_TOOLS, dispatchFanoutToolCall,
   ENGINE_PRESETS, ALL_ENGINE_IDS, ALL_CATEGORIES, DEFAULT_SETTINGS, parseSettingsYaml,
   validateFanoutSettings, extractCharsetFromContentType, estimateTokens

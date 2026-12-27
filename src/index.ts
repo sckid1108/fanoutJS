@@ -58,6 +58,7 @@ import {
   exportSearchResponseWithMetrics,
 } from "./export/formatters.js";
 import {
+  canonicalizeResourceUrl,
   canonicalizeUrl,
   normalizeHttpUrl,
   unwrapSearchRedirectUrl,
@@ -86,6 +87,8 @@ import { extractReadableHtml } from "./reader/readability-extract.js";
 import { htmlToCleanMarkdown } from "./reader/turndown-gfm.js";
 import {
   executeWebFetch,
+  raceReaderDeadline,
+  resolveReaderWorker,
   getFetchedPageDependencyMeta,
   isPageCacheEntrySupersededInMemory,
   type SearchDeepReadDependency,
@@ -146,6 +149,7 @@ import type {
   WebMapResponse,
   WebSearchOptions,
   WebSearchResponse,
+  SearchRouting,
 } from "./types.js";
 
 function isSearchCacheMutationSuperseded(
@@ -175,18 +179,28 @@ function isSearchCacheMutationSuperseded(
   return false;
 }
 
-export const FANOUT_VERSION = "2.0.0";
+export { FANOUT_VERSION } from "./version.js";
+export { IndexCapacityError } from "./index/local-index.js";
 import { assertBoundedInt, MAX_READER_BYTES } from "./config/settings.js";
 import { HttpError } from "./errors.js";
 export { FanoutError, HttpError, RedirectNotFollowedError } from "./errors.js";
-function validateOptions(opts: WebSearchOptions | WebFetchOptions | undefined) {
+function structuredRoutingCopy({primary, backup, attempted, successful}: SearchRouting): SearchRouting {
+  return {primary: [...primary], backup: [...backup], attempted: [...attempted], successful: [...successful]};
+}
+
+function validateOptions(opts: WebSearchOptions | WebFetchOptions | WebCrawlOptions | WebMapOptions | undefined) {
   if (!opts) return;
   for (const [key, min, max] of [
     ["timeoutMs", 1, MAX_TIMEOUT_MS], ["maxResults", 0, 500], ["maxPerEngine", 1, 500],
     ["deepReadTopN", 0, 50], ["maxOutputTokens", 1, 2_000_000],
-    ["maxBytes", 1, MAX_READER_BYTES], ["charThreshold", 0, 1_000_000]
+    ["maxBytes", 1, MAX_READER_BYTES], ["charThreshold", 0, 1_000_000],
+    // Preserve documented clamping of finite positive values at the crawler boundary.
+    ["maxLinks", 1, Number.MAX_SAFE_INTEGER], ["maxPages", 1, Number.MAX_SAFE_INTEGER],
+    ["maxDepth", 0, Number.MAX_SAFE_INTEGER], ["maxAttempts", 1, Number.MAX_SAFE_INTEGER],
+    ["maxQueueSize", 1, Number.MAX_SAFE_INTEGER], ["concurrency", 1, Number.MAX_SAFE_INTEGER],
+    ["maxDurationMs", 1, 2_147_483_647]
   ] as const) {
-    const v = (opts as WebSearchOptions & WebFetchOptions)[key];
+    const v = (opts as WebSearchOptions & WebFetchOptions & WebMapOptions & WebCrawlOptions)[key];
     if (v !== undefined) assertBoundedInt(v, key, min, max);
   }
 }
@@ -298,6 +312,8 @@ export interface FanoutClientConfig {
   providers?: ProviderOptions;
   /** Share one registry across related clients to preserve provider cooldowns. */
   registry?: EngineRegistry;
+  /** Trusted Node file URL for the packaged extract-worker.js when bundling the client. */
+  readerWorkerUrl?: URL;
   robotsPolicy?: RobotsTxtPolicy;
   /** Paraphrase token Jaccard threshold for semantic cache hits (default: 0.8) */
   semanticCacheThreshold?: number;
@@ -328,6 +344,7 @@ export class FanoutClient {
   public readonly registry: EngineRegistry;
   public readonly localIndex: LocalDocumentIndex;
   public readonly robotsPolicy: RobotsTxtPolicy;
+  private readonly readerWorkerUrl?: URL;
   public settings: FanoutSettings;
   private readonly semanticCacheThreshold: number;
   private readonly cacheNamespace: string;
@@ -392,6 +409,10 @@ export class FanoutClient {
         dnsLookup: this.dnsLookup,
       });
     this.dom = config?.dom ?? new IsomorphicDomParser();
+    if (config?.readerWorkerUrl && config.readerWorkerUrl.protocol !== "file:") {
+      throw new TypeError("readerWorkerUrl must be a trusted local file URL");
+    }
+    this.readerWorkerUrl = resolveReaderWorker(this.dom, config?.readerWorkerUrl && new URL(config.readerWorkerUrl.href));
     this.cache = config?.cache ?? new MemoryCacheStore();
     this.localIndex = config?.localIndex ?? new LocalDocumentIndex();
     this.robotsPolicy = config?.robotsPolicy ?? new RobotsTxtPolicy();
@@ -412,7 +433,7 @@ export class FanoutClient {
   /** Bind a request-scoped transport while retaining the same trust boundary, counters and storage. */
   withTransport(transport: FetchTransport): FanoutClient {
     const scoped = new FanoutClient({
-      registry: this.registry, robotsPolicy: this.robotsPolicy, transport, dom: this.dom, cache: this.cache, localIndex: this.localIndex,
+      registry: this.registry, robotsPolicy: this.robotsPolicy, readerWorkerUrl: this.readerWorkerUrl, transport, dom: this.dom, cache: this.cache, localIndex: this.localIndex,
       autoIndexFetchedPages: this.autoIndexFetchedPages, cacheNamespace: this.cacheNamespace,
       allowedHosts: this.allowedHosts, dnsLookup: this.dnsLookup, semanticCacheThreshold: this.semanticCacheThreshold
     });
@@ -453,6 +474,7 @@ export class FanoutClient {
       {
         transport: this.transport,
         dom: this.dom,
+        readerWorkerUrl: this.readerWorkerUrl,
         settings: this.settings,
         cache: this.cache,
         cacheNamespace: this.cacheNamespace || undefined,
@@ -478,11 +500,13 @@ export class FanoutClient {
    * and `/sitemap.xml`.
    */
   async webMap(url: string, options?: WebMapOptions): Promise<WebMapResponse> {
+    validateOptions(options);
     return executeWebMap(
       url,
       {
         transport: this.transport,
         dom: this.dom,
+        readerWorkerUrl: this.readerWorkerUrl,
         settings: this.settings,
         cache: this.cache,
         cacheNamespace: this.cacheNamespace || undefined,
@@ -499,11 +523,13 @@ export class FanoutClient {
    * indexes crawled pages into `this.localIndex`, and ranks/compresses pages globally with Okapi BM25.
    */
   async webCrawl(url: string, options?: WebCrawlOptions): Promise<WebCrawlResponse> {
+    validateOptions(options);
     const res = await executeWebCrawl(
       url,
       {
         transport: this.transport,
         dom: this.dom,
+        readerWorkerUrl: this.readerWorkerUrl,
         settings: this.settings,
         cache: this.cache,
         cacheNamespace: this.cacheNamespace || undefined,
@@ -636,7 +662,8 @@ export class FanoutClient {
       options?.verifyPreview ? "verified" : "standard",
       allowSimilar ? "v2-similar" : "v2-exact",
       sortedEngines.join(","),
-      ...(plan ? ["adaptive-v1:"+plan.primary.join(",")] : []),
+      ...(plan ? ["adaptive-v2:"+plan.primary.join(",")] : []),
+      ...(this.settings.allowedEngines && (options?.adaptive ?? this.settings.adaptive) ? ["fixed-list"] : []),
       `lang=${langScope}`,
       `safe=${safeScope}`,
       ...(imageSearch ? ["image-assets-v1"] : []),
@@ -896,14 +923,20 @@ export class FanoutClient {
           : new Error("Search aborted");
       }
 
-      this.lastSearch = {
+      const routing = {
         primary: [...(plan?.primary ?? selected)], backup: [...(plan?.backup ?? [])],
         attempted: outcomes.filter(o => !o.skippedReason || o.skippedReason === "stopped").map(o => o.engine),
         successful: outcomes.filter(o => o.ok).map(o => o.engine)
       };
+      this.lastSearch = structuredRoutingCopy(routing);
+      if (this.settings.allowedEngines && (options?.adaptive ?? this.settings.adaptive)) {
+        warnings.push("Using the configured engine list. Adaptive routing is disabled for this search.");
+      }
       const ranked = this.rankCandidates(rawHits, enginesToRun, plan, trimmedQuery, maxResults, includeLocalIndex, fullResults);
       const { pendingLocalExcerpts, fused } = ranked;
-      const topResults = options?.verifyPreview ? await this.checkPreviews(fused, maxResults, options) : ranked.topResults;
+      const topResults = options?.verifyPreview
+        ? await this.checkPreviews(fused, maxResults, options, t0 + timeoutMs)
+        : ranked.topResults;
       if (topResults.length < ranked.topResults.length) warnings.push("Unavailable previews were omitted.");
       assertSearchNotAborted();
 
@@ -938,6 +971,7 @@ export class FanoutClient {
                 {
                   transport: this.transport,
                   dom: this.dom,
+                  readerWorkerUrl: this.readerWorkerUrl,
                   settings: this.settings,
                   cache: this.cache,
                   cacheNamespace: this.cacheNamespace || undefined,
@@ -980,8 +1014,8 @@ export class FanoutClient {
                 deepReadSuperseded = true;
               }
               deepReadDeps.push({
-                requestedCanon: canonicalizeUrl(normalizedHitUrl),
-                finalCanon: canonicalizeUrl(doc.finalUrl || normalizedHitUrl),
+                requestedCanon: canonicalizeResourceUrl(normalizedHitUrl),
+                finalCanon: canonicalizeResourceUrl(doc.finalUrl || normalizedHitUrl),
                 normalizedRequestUrl: normalizedHitUrl,
                 pageCacheKey:
                   depMeta?.pageCacheKey ??
@@ -1095,6 +1129,7 @@ export class FanoutClient {
         fromCache: false,
         maxOutputTokens: effectiveTokenBudget,
         enginesUsed: plan ? enginesToRun.filter(id => outcomes.some(o=>o.engine===id)) : enginesToRun,
+        routing,
         engineOutcomes: outcomes,
         warnings: warnings.length > 0 ? warnings : undefined,
         results: topResults,
@@ -1309,7 +1344,7 @@ export class FanoutClient {
         for (let idx = 0; idx < localRes.results.length; idx++) {
           const lh = localRes.results[idx];
           const localRrf = 1.15 / (this.settings.rrfK + idx + 1);
-          const existing = fused.find((h) => h.canonicalUrl === lh.canonicalUrl);
+          const existing = fused.find((h) => canonicalizeResourceUrl(h.url) === lh.canonicalUrl);
           if (existing) {
             if (!existing.engines.includes("local_index")) {
               existing.engines.push("local_index");
@@ -1367,18 +1402,39 @@ export class FanoutClient {
       return { topResults, pendingLocalExcerpts, fused };
   }
 
-  private async checkPreviews(candidates: FusedSearchHit[], max: number, options: WebSearchOptions) {
+  private async checkPreviews(
+    candidates: FusedSearchHit[], max: number, options: WebSearchOptions, deadline: number
+  ) {
     const valid: FusedSearchHit[] = [];
-    for (const item of candidates.slice(0, Math.max(12, max * 3))) {
-      if (valid.length >= max) break;
-      options.signal?.throwIfAborted();
-      const url = item.thumbnailUrl || item.mediaUrl;
-      if (!url || !item.categories.includes("images")) { valid.push(item); continue; }
+    const controller = new AbortController();
+    const cancel = () => controller.abort(options.signal?.reason);
+    options.signal?.addEventListener("abort", cancel, {once: true});
+    const check = async (hit: FusedSearchHit) => {
+      const url = hit.thumbnailUrl || hit.mediaUrl;
+      if (!url || !hit.categories.includes("images")) return true;
       try {
-        if (await options.verifyPreview!(url, options.signal)) valid.push(item);
-      } catch { options.signal?.throwIfAborted(); }
+        return await raceReaderDeadline(
+          async () => options.verifyPreview!(url, controller.signal),
+          deadline, Math.max(1, deadline - Date.now()), url, controller.signal
+        );
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const limit = Math.min(candidates.length, Math.max(12, max * 3));
+      for (let start = 0; start < limit && valid.length < max; start += 3) {
+        if (options.signal?.aborted) throw options.signal.reason ?? new Error("Search aborted");
+        const batch = candidates.slice(start, Math.min(start + 3, limit));
+        const checks = await Promise.all(batch.map(check));
+        valid.push(...batch.filter((_, index) => checks[index]));
+        if (Date.now() >= deadline) break;
+      }
+      return valid.slice(0, max);
+    } finally {
+      options.signal?.removeEventListener("abort", cancel);
+      controller.abort();
     }
-    return valid;
   }
 
   private finalizeSearchResponse(
@@ -1405,8 +1461,9 @@ export class FanoutClient {
     };
   }
 
-  private lastSearch?: { primary: EngineId[]; backup: EngineId[]; attempted: EngineId[]; successful: EngineId[] };
+  private lastSearch?: SearchRouting;
   getStatus(): {
+    readerWorkerAvailable: boolean;
     adaptive: boolean;
     lastSearch?: FanoutClient["lastSearch"];
     transport: string;
@@ -1419,8 +1476,9 @@ export class FanoutClient {
     savings: SavingsMetrics;
   } {
     return {
+      readerWorkerAvailable: Boolean(this.readerWorkerUrl),
       adaptive: this.settings.adaptive !== false && !this.settings.allowedEngines,
-      lastSearch: this.lastSearch ? JSON.parse(JSON.stringify(this.lastSearch)) : undefined,
+      lastSearch: this.lastSearch ? structuredRoutingCopy(this.lastSearch) : undefined,
       transport: this.transport.name,
       defaultPreset: this.settings.defaultPreset,
       configuredEngines: [...this.settings.engines],

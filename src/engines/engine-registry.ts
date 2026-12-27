@@ -261,6 +261,9 @@ export class EngineRegistry {
         throw new Error("Search requested a provider outside the configured engine list");
       }
       candidates = candidates.filter(id => settings.allowedEngines!.includes(id));
+      if (!candidates.length && (options?.preset || hasExplicitCategories)) {
+        throw new Error("No configured engines match the requested preset or categories");
+      }
     }
     return candidates.filter((id) => this.definitions.has(id));
   }

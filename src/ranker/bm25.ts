@@ -70,11 +70,13 @@ export function stemToken(word: string): string {
   let w = w0;
   if (w === "quizzes") return "quiz";
   if (w.endsWith("ies") && w.length > 4) return w.slice(0, -3) + "y";
+  if (w.endsWith("ie") && w.length > 4) return w.slice(0, -2) + "y";
+  if ((/(?:ss|x|zz|ch|sh)es$/.test(w) && !/(?:cache|niche|headache|mustache)s$/.test(w)) ||
+      /^(?:bus|gas|lens|status|alias|virus|bias)es$/.test(w)) w = w.slice(0, -2);
+  else if (w.endsWith("s") && !/(ss|us|is|lens|bias)$/.test(w)) w = w.slice(0, -1);
   if (w.endsWith("ing") && w.length > 5) w = w.slice(0, -3);
   else if (w.endsWith("ed") && w.length > 4) w = w.slice(0, -2);
   else if (w.endsWith("tion") && w.length > 6) w = w.slice(0, -4) + "t";
-  else if (/(?:ss|x|zz|ch|sh)es$/.test(w) && !/(?:cache|niche|headache|mustache)s$/.test(w) || /^(?:bus|gas|lens|status|alias|virus|bias)es$/.test(w)) w = w.slice(0, -2);
-  else if (w.endsWith("s") && !/(ss|us|is|lens|bias)$/.test(w) && w.length > 3) w = w.slice(0, -1);
   return w;
 }
 

@@ -163,18 +163,60 @@ function annotateAndCollectCodeLanguageClasses(doc: Document): string[] {
   return Array.from(preserved);
 }
 
-// Bound work before building either DOM and recheck the actual tree before Readability.
+const OPTIONAL_OR_VOID = new Set(("area base br col embed hr img input link meta param source track wbr " +
+  "p li dt dd option optgroup tr td th thead tbody tfoot colgroup rt rp html head body").split(" "));
+
+// Scan each tag once, without backtracking over names or treating raw script text as markup.
 export function htmlComplexityExceeded(html: string): boolean {
   if (html.length > 2_000_000) return true;
   let depth = 0, tags = 0;
-  for (const m of html.matchAll(/<(\/?)([a-z][\w:-]*)\b[^<>]*>/gi)) {
-    if (++tags > 18000) return true;
-    if (m[1]) depth = Math.max(0, depth - 1);
-    else if (!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(m[2]) && !m[0].endsWith("/>")) {
-      if (++depth > 180) return true;
+  const namePattern = /(\/?)([a-z][\w:-]*)/iy;
+  for (let pos = 0; pos < html.length;) {
+    const start = html.indexOf("<", pos);
+    if (start < 0) break;
+    pos = start + 1;
+    if (html.startsWith("!--", pos)) {
+      const end = html.indexOf("-->", pos + 3);
+      if (end < 0) break;
+      pos = end + 3;
+      continue;
+    }
+    namePattern.lastIndex = pos;
+    const match = namePattern.exec(html);
+    if (!match) continue;
+    const end = html.indexOf(">", namePattern.lastIndex);
+    if (end < 0) break;
+    pos = end + 1;
+    if (++tags > 60_000) return true;
+    const name = match[2].toLowerCase();
+    if (!match[1] && /^(script|style|textarea|title)$/.test(name)) {
+      const close = new RegExp("</" + name + "(?=[\\s/>])", "ig");
+      close.lastIndex = pos;
+      if (!close.exec(html)) break;
+      pos = close.lastIndex;
+    } else if (!OPTIONAL_OR_VOID.has(name) && html[end - 1] !== "/") {
+      if (match[1]) depth = Math.max(0, depth - 1);
+      else if (++depth > 180) return true;
     }
   }
   return false;
+}
+
+// Validate actual nesting too. HTML parsers can insert missing end tags and implicit elements.
+export function parseBoundedHtml(raw: string, dom: DomParserProvider): Document | undefined {
+  if (htmlComplexityExceeded(raw)) return;
+  const doc = dom.parseHtml(raw);
+  const stack: Array<[Element, number]> = doc.documentElement ? [[doc.documentElement, 0]] : [];
+  let count = 0;
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (depth > 180 || ++count > 30_000) return;
+    for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
+      if (stack.length + count >= 30_000) return;
+      stack.push([child, depth + 1]);
+    }
+  }
+  return doc;
 }
 
 function boundedText(html: string, url: string): ReadabilityExtraction {
@@ -182,7 +224,8 @@ function boundedText(html: string, url: string): ReadabilityExtraction {
   const start = fragment.search(/<(?:body|main|article)\b/i);
   const text = fragment.slice(Math.max(0, start)).replace(/<(script|style|noscript|template|svg)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
     .replace(/<[^<>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 32000);
-  return { title: url, byline: null, siteName: null, publishedTime: null, lang: null,
+  const title = fragment.match(/<title\b[^<>]{0,200}>([^<]{1,500})</i)?.[1].replace(/\s+/g, " ").trim();
+  return { title: title || url, byline: null, siteName: null, publishedTime: null, lang: null,
     excerpt: text.slice(0,240), textContent: text, cleanHtml: "", method: "semantic-fallback", limited: true };
 }
 
@@ -192,15 +235,8 @@ export function extractReadableHtml(
   dom: DomParserProvider,
   charThreshold = 220
 ): ReadabilityExtraction {
-  if (htmlComplexityExceeded(rawHtml)) return boundedText(rawHtml, finalUrl);
-  const doc = dom.parseHtml(rawHtml);
-  const stack: Array<[Element, number]> = doc.documentElement ? [[doc.documentElement,0]] : [];
-  let count = 0;
-  while (stack.length) {
-    const [node, depth] = stack.pop()!;
-    if (depth > 180 || ++count > 12000) return boundedText(rawHtml, finalUrl);
-    for (let child = node.firstElementChild; child; child = child.nextElementSibling) stack.push([child,depth+1]);
-  }
+  const doc = parseBoundedHtml(rawHtml, dom);
+  if (!doc) return boundedText(rawHtml, finalUrl);
   absolutizeDocumentUrls(doc, finalUrl);
   const preservedCodeClasses = annotateAndCollectCodeLanguageClasses(doc);
 

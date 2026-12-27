@@ -1,3 +1,4 @@
+import { parseBoundedHtml } from "../reader/readability-extract.js";
 import {
   beginCacheWriteOrderTicket,
   encodePageNamespacePrefix,
@@ -13,7 +14,7 @@ import {
   fitItemsWithinTokenBudget,
   fitJsonCollectionWithinTokenBudget,
 } from "../export/formatters.js";
-import { canonicalizeUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
+import { canonicalizeResourceUrl, normalizeHttpUrl } from "../fusion/canonical-url.js";
 import type {
   LocalDocumentIndex,
   LocalIndexCausalTicket,
@@ -237,7 +238,7 @@ function extractDocumentLinks(
     if (!scopeCheck.allowed) continue;
 
     const parsed = new URL(safeUrl);
-    const canonical = canonicalizeUrl(safeUrl);
+    const canonical = canonicalizeResourceUrl(safeUrl);
     const textRaw =
       a.textContent?.replace(/\s+/g, " ").trim() ||
       a.getAttribute("aria-label")?.trim() ||
@@ -272,6 +273,7 @@ function formatWebMapResponse(
           finalUrl: base.finalUrl,
           title: base.title,
           totalDiscovered: base.totalDiscovered,
+          warnings: base.warnings,
           returnedLinks: subset.length,
           sitemapsChecked: base.sitemapsChecked,
           links: subset,
@@ -366,6 +368,7 @@ function formatWebMapResponse(
     `*Seed: ${base.finalUrl} · Discovered: ${base.totalDiscovered} links*`,
     "",
   ];
+  if (base.warnings) lines.push(...base.warnings);
   for (const l of base.links) {
     const sec = l.section ? ` *(${l.section})*` : "";
     const srcTag = l.source === "sitemap" ? " `[sitemap]`" : "";
@@ -384,6 +387,7 @@ export async function executeWebMap(
   deps: {
     transport: FetchTransport;
     dom: DomParserProvider;
+    readerWorkerUrl?: URL;
     settings: FanoutSettings;
     cache?: CacheStore;
     cacheNamespace?: string;
@@ -506,19 +510,19 @@ export async function executeWebMap(
     }
   }
 
-  const doc = deps.dom.parseHtml(res.text);
+  const doc = parseBoundedHtml(res.text, deps.dom);
   const pageTitle =
-    doc.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim() ||
-    doc.querySelector("h1")?.textContent?.replace(/\s+/g, " ").trim() ||
+    doc?.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim() ||
+    doc?.querySelector("h1")?.textContent?.replace(/\s+/g, " ").trim() ||
     finalUrl;
 
   const byCanonical = new Map<string, MappedSiteLink>();
-  const pageLinks = extractDocumentLinks(doc, finalUrl, seedParsed.hostname, {
+  const pageLinks = doc ? extractDocumentLinks(doc, finalUrl, seedParsed.hostname, {
     includeExternal,
     includeSubdomains,
     pathPrefix: options?.pathPrefix,
     ssrfOpts,
-  });
+  }) : [];
 
   for (const pl of pageLinks) {
     if (!byCanonical.has(pl.canonicalUrl)) {
@@ -537,7 +541,7 @@ export async function executeWebMap(
   let sitemapAttempts = 0;
   const MAX_SITEMAP_ATTEMPTS = 4;
 
-  if (includeSitemap) {
+  if (doc && includeSitemap) {
     if (options?.signal?.aborted) {
       throw options.signal.reason instanceof Error
         ? options.signal.reason
@@ -639,7 +643,7 @@ export async function executeWebMap(
             if (!scopeCheck.allowed) continue;
 
             const locParsed = new URL(safeLoc);
-            const canon = canonicalizeUrl(safeLoc);
+            const canon = canonicalizeResourceUrl(safeLoc);
             const existing = byCanonical.get(canon);
             if (existing) {
               if (existing.source === "page") existing.source = "both";
@@ -676,6 +680,7 @@ export async function executeWebMap(
     seedUrl: normalizedSeed,
     finalUrl,
     title: pageTitle,
+    ...(!doc && { warnings: ["Page exceeded HTML complexity limits. Link discovery skipped."] }),
     totalDiscovered: allLinks.length,
     links: limitedLinks,
     sitemapsChecked,
@@ -948,6 +953,7 @@ export async function executeWebCrawl(
   deps: {
     transport: FetchTransport;
     dom: DomParserProvider;
+    readerWorkerUrl?: URL;
     settings: FanoutSettings;
     cache?: CacheStore;
     cacheNamespace?: string;
@@ -1045,7 +1051,7 @@ export async function executeWebCrawl(
     );
   }
 
-  const seedCanonical = canonicalizeUrl(normalizedSeed);
+  const seedCanonical = canonicalizeResourceUrl(normalizedSeed);
   const seenQueuedCanonical = new Set<string>([seedCanonical]);
   const acceptedFinalCanonical = new Set<string>();
   const frontier: Array<{ url: string; depth: number }> = [
@@ -1358,7 +1364,7 @@ export async function executeWebCrawl(
                   requestedUrl: item.url,
                   pageCacheKey,
                   url: cachedDoc.finalUrl,
-                  canonicalUrl: canonicalizeUrl(cachedDoc.finalUrl),
+                  canonicalUrl: canonicalizeResourceUrl(cachedDoc.finalUrl),
                   depth: item.depth,
                   title: cachedDoc.title,
                   siteName: cachedDoc.siteName || new URL(cachedDoc.finalUrl).hostname,
@@ -1681,7 +1687,7 @@ export async function executeWebCrawl(
               res,
               item.url,
               finalUrl,
-              { dom: deps.dom },
+              { dom: deps.dom, readerWorkerUrl: deps.readerWorkerUrl },
               {
                 charThreshold: deps.settings.reader.charThreshold,
                 includeLinks: deps.settings.reader.includeLinks,
@@ -1699,8 +1705,8 @@ export async function executeWebCrawl(
                 essence === "application/xhtml+xml") &&
               extractedDoc.extractionMethod !== "plain-text"
             ) {
-              const rawDoc = deps.dom.parseHtml(res.text);
-              const discovered = extractDocumentLinks(
+              const rawDoc = parseBoundedHtml(res.text, deps.dom);
+              const discovered = rawDoc ? extractDocumentLinks(
                 rawDoc,
                 finalUrl,
                 seedParsed.hostname,
@@ -1710,7 +1716,7 @@ export async function executeWebCrawl(
                   pathPrefix: options?.pathPrefix,
                   ssrfOpts,
                 }
-              );
+              ) : [];
               nextLinks = discovered.map((d) => d.url);
             }
 
@@ -1723,7 +1729,7 @@ export async function executeWebCrawl(
               requestedUrl: item.url,
               pageCacheKey,
               url: finalUrl,
-              canonicalUrl: canonicalizeUrl(finalUrl),
+              canonicalUrl: canonicalizeResourceUrl(finalUrl),
               depth: item.depth,
               title: extractedDoc.title,
               siteName: extractedDoc.siteName || new URL(finalUrl).hostname,
@@ -1927,7 +1933,7 @@ export async function executeWebCrawl(
 
         if (r.depth < maxDepth) {
           for (const candidateUrl of r.nextLinks) {
-            const canon = canonicalizeUrl(candidateUrl);
+            const canon = canonicalizeResourceUrl(candidateUrl);
             if (seenQueuedCanonical.has(canon) || acceptedFinalCanonical.has(canon)) {
               continue;
             }

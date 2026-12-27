@@ -104,6 +104,9 @@ export function fuseResultsWithRrf(
       existing.categories.add(hit.category);
       // Keep attribution, caption and both asset URLs from the same observation.
       if (image) continue;
+      if (existing.displayUrl.startsWith("http:") && cleanDisplayUrl.startsWith("https:")) {
+        existing.displayUrl = cleanDisplayUrl;
+      }
       if (
         hit.title &&
         (existing.title === existing.displayUrl || hit.title.length > existing.title.length) &&
