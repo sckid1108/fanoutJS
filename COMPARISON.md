@@ -28,7 +28,7 @@ flowchart LR
 
   subgraph FanoutJS["fanoutJS (In-Process TypeScript SDK · MV3 · stdio MCP)"]
     F_IN["TS/Node/Bun/Deno SDK · WebView2/TinyJS · MV3 Extension · stdio MCP"] --> F_TS["Pure-TS RRF + Readability/Turndown + Mini-Tantivy BM25"]
-    F_TS --> F_ENG["41 Zero-Key Providers + Causal Cache + 5 Token-Budgeted Exports"]
+    F_TS --> F_ENG["60 Zero-Key Providers + Causal Cache + 5 Token-Budgeted Exports"]
   end
 ```
 
@@ -40,15 +40,15 @@ flowchart LR
 
 ## 2. Side-by-Side Feature & Engineering Matrix
 
-| Dimension | `fanoutJS` (`@argon/fanout-js` v1.1.4) | SearXNG | RustXNG |
+| Dimension | `fanoutJS` (`@argon/fanout-js` v1.1.6) | SearXNG | RustXNG |
 | :--- | :--- | :--- | :--- |
 | **Repository** | [sckid1108/fanoutJS](https://github.com/sckid1108/fanoutJS) | [searxng/searxng](https://github.com/searxng/searxng) | [RustXNG/RustXNG](https://github.com/RustXNG/RustXNG) |
 | **Primary Language** | Pure TypeScript (ESM, 4 runtime npm packages) | Python 3 + Jinja2 + Valkey/Redis | Rust (`Tokio` async runtime) |
 | **Open-Source License** | **MIT** (commercial & embedded friendly) | **AGPL-3.0-or-later** | **AGPL-3.0-or-later** |
 | **Deployment Model** | In-process TS/JS library, `stdio` MCP CLI, TinyJS desktop bundle, or unpacked MV3 browser extension | Self-hosted WSGI/ASGI web service ( typically Docker + reverse proxy + Valkey ) | Self-hosted single native binary or Docker HTTP service |
 | **Runs Inside a Browser / Extension Without a Server?** | **Yes** — unpacked Manifest V3 extension (`<all_urls>`) & browser SPA (`open_apis` preset) | **No** (server-only) | **No** (server-only) |
-| **Upstream Search Providers** | **41 zero-key providers** (`requiresKey: false`: 22 Open JSON/XML APIs + 19 DOM scrapers) | **240+ engines** (broadest regional, academic, torrent, map & optional API-key coverage) | **Dozens of SearXNG-inspired engines** across web, news, academic & developer sources |
-| **Burst-Safe Agent Defaults** | Dedicated 14-engine `agent` preset + per-engine circuit breakers + Stack Exchange `backoff` + empty-SERP verification | Multi-user rate limiters (`limiter.toml`), outgoing proxy rotation & Tor support | High-concurrency Tokio scheduler, per-engine timeouts & clean agent profiles |
+| **Upstream Search Providers** | **60 zero-key providers** (`requiresKey: false`: 41 Open JSON/XML APIs + 19 DOM scrapers) | **240+ engines** (broadest regional, academic, torrent, map & optional API-key coverage) | **Dozens of SearXNG-inspired engines** across web, news, academic & developer sources |
+| **Burst-Safe Agent Defaults** | Adaptive `agent` preset + per-engine circuit breakers + Stack Exchange `backoff` + empty-SERP verification | Multi-user rate limiters (`limiter.toml`), outgoing proxy rotation & Tor support | High-concurrency Tokio scheduler, per-engine timeouts & clean agent profiles |
 | **Result Fusion & Reranking** | Weighted Reciprocal Rank Fusion (`rrfK`) + multi-engine consensus bonus + Unicode/CJK Okapi BM25 reranking | Weighted position/time/category score aggregation | Concurrent deduplication, ranking & Tantivy-backed profile scoring |
 | **Full-Page Markdown Extraction** | **Built-in (`webFetch`)**: `DOMParser` + code-language preservation + `@mozilla/readability` + `turndown-plugin-gfm` + RSS/Atom/JSON | **Not built-in** (returns search snippets and URLs) | **Built-in (`/scrape`, `/extract`)**: HTML-to-Markdown plus structured JSON-LD & table extraction |
 | **Context-Window Token Compression** | **Built-in**: Heading-aware Unicode/CJK Okapi BM25 passage selector + surrogate-safe UTF-16 `maxOutputTokens` ceiling across all 5 formats | **None** | Markdown extraction & structured field filtering |

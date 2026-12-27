@@ -23,6 +23,8 @@ import {
   OPEN_API_ENGINES,
   RAW_TRANSPORT_SYMBOL,
 } from "./open-api-engines.js";
+import { DISCOVERY_ENGINES } from "./discovery.js";
+import { configureProviders, type ProviderOptions } from "./providers.js";
 import { SCRAPER_ENGINES } from "./scraper-engines.js";
 
 function fnv1aHex(text: string): string {
@@ -93,8 +95,12 @@ export class EngineRegistry {
   private seenTransports = new WeakSet<FetchTransport>();
   private observedTransports: Array<WeakRef<FetchTransport>> = [];
 
-  constructor(extraEngines?: EngineDefinition[]) {
-    for (const def of [...OPEN_API_ENGINES, ...CODE_PKG_ENGINES, ...SCRAPER_ENGINES]) {
+  readonly getUsage: ReturnType<typeof configureProviders>["snapshots"];
+
+  constructor(extraEngines?: EngineDefinition[], providers?: ProviderOptions) {
+    const configured = configureProviders(providers);
+    this.getUsage = configured.snapshots;
+    for (const def of [...OPEN_API_ENGINES, ...CODE_PKG_ENGINES, ...SCRAPER_ENGINES, ...DISCOVERY_ENGINES]) {
       this.definitions.set(def.id, def);
       this.health.set(def.id, {
         cooldownUntil: 0,
@@ -104,7 +110,7 @@ export class EngineRegistry {
         totalLatencyMs: 0,
       });
     }
-    for (const def of extraEngines ?? []) {
+    for (const def of [...configured.definitions, ...(extraEngines ?? [])]) {
       this.definitions.set(def.id, def);
       this.customEngineIds.add(def.id);
       this.health.set(def.id, {
@@ -340,6 +346,9 @@ export class EngineRegistry {
         return;
       }
 
+      // A single registry is shared by related sessions. Reserve before yielding so
+      // overlapping searches cannot exceed the anonymous Mwmbl one-per-second rate.
+      if (id === "mwmbl" && !this.customEngineIds.has(id)) st.cooldownUntil = now + 1000;
       const t0 = Date.now();
       st.totalCalls += 1;
 
@@ -368,6 +377,7 @@ export class EngineRegistry {
         const elapsed = Date.now() - t0;
         st.totalLatencyMs += elapsed;
         if (!partialFailureDetail) {
+          st.lastError = undefined;
           st.consecutiveFailures = 0;
         }
 

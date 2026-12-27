@@ -1,7 +1,7 @@
-# `fanoutJS` (`@argon/fanout-js` v1.1.5) — LLM Coding Agent Integration Specification
+# `fanoutJS` (`@argon/fanout-js` v1.1.6) — LLM Coding Agent Integration Specification
 
 > **Audience**: Autonomous LLM coding agents integrating `@argon/fanout-js` into TypeScript/JavaScript applications, tool-calling loops, browser extensions, WebView2/TinyJS desktop apps, or MCP environments.
-> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@1.1.5`, ESM `"type": "module"`).
+> **Package Root**: `lib/fanoutJS` (`@argon/fanout-js@1.1.6`, ESM `"type": "module"`).
 > **Architecture Comparison (`fanoutJS` vs. SearXNG vs. RustXNG)**: See [`COMPARISON.md`](../COMPARISON.md).
 
 ---
@@ -28,7 +28,7 @@ Select the initialization pattern matching your target execution environment:
 2. **Never Import `@argon/fanout-js/mcp` in Browser Bundles**:
    - `@argon/fanout-js` (`dist/index.js`) uses 100% Web-standard APIs. `@argon/fanout-js/mcp` (`dist/cli/fanout-mcp.js`) imports `node:fs` and `node:process` and is strictly for Node CLI / `stdio` MCP processes. When bundling `@argon/fanout-js` for browsers/WebView2 with `esbuild`, pass `--platform=browser --format=esm --external:linkedom`.
 3. **Strict Engine & YAML Validation (No Silent Fallbacks)**:
-   - All 41 built-in engines require **zero API keys** (`requiresKey: false`).
+   - All 60 default engines require **zero API keys** (`requiresKey: false`).
    - Passing an unknown or empty `engines` override (e.g. `engines: "ddg"` or `engines: "braveapi"` or `engines: []`) throws an `Error` immediately before any network call. Use exact `EngineId` literals from Section 5 (`"duckduckgo"`, `"duckduckgo_extra"`, `"brave"`, etc.).
 4. **SSRF Guard Is Enabled by Default (`blockPrivateNetworks: true`) with Runtime-Specific Guarantees**:
    - Outbound requests and HTTP `301/302/303/307/308` redirect hops to `localhost`, `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` (cloud IMDS), `100.64.0.0/10` (CGNAT), `[::1]`, `[::ffff:127.0.0.1]`, `fe80::/10`, `fc00::/7`, single-label intranet hosts, and `.local`/`.internal` domains throw `SsrfBlockedError` and are stripped from search results.
@@ -90,7 +90,7 @@ Multi-engine zero-key fan-out -> redirect unwrapping -> weighted RRF + consensus
 ```ts
 const res = await client.webSearch("Raft leader election split vote", {
   engines: undefined,            // EngineId[] | comma-separated string; omit to use preset/settings
-  preset: "agent",               // "agent" | "open_apis" | "general" | "dev" | "science" | "packages" | "news" | "media" | "all"
+  preset: "agent",               // "agent" | "open_apis" | "general" | "dev" | "science" | "packages" | "news" | "images" | "media" | "all"
   categories: undefined,         // EngineCategory[] | comma-separated string (strict intersection)
   maxResults: 10,                // 0 returns empty results
   maxPerEngine: 10,
@@ -258,23 +258,24 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
 
 ---
 
-## 5. Exact `EnginePreset`, `EngineCategory`, `ExportFormat`, and 41 `EngineId` Literals
+## 5. Exact `EnginePreset`, `EngineCategory`, `ExportFormat`, and Default Engine IDs
 
 - **`ExportFormat`**: `"markdown" | "json" | "html" | "csv" | "rss"`
 - **`EngineCategory`**: `"general" | "news" | "science" | "it" | "packages" | "images" | "videos" | "maps" | "encyclopedia"`
 - **`EnginePreset`**:
-  - `"agent"` *(recommended default for automated LLM bursts — 14 engines)*: `wikipedia`, `wikidata`, `duckduckgo`, `duckduckgo_extra`, `marginalia`, `mojeek`, `brave`, `hackernews`, `stackoverflow`, `reddit`, `github`, `mdn`, `arxiv`, `openalex`
-  - `"open_apis"` *(22 official JSON/XML/Atom APIs — zero HTML scraping, best for browser CORS)*: `wikipedia`, `wikidata`, `duckduckgo`, `marginalia`, `arxiv`, `pubmed`, `crossref`, `openalex`, `stackoverflow`, `stackexchange`, `reddit`, `hackernews`, `github`, `gitlab`, `openstreetmap`, `npm`, `crates`, `docker_hub`, `mdn`, `archlinux`, `wikinews`, `peertube`
-  - `"general"`: `wikipedia`, `duckduckgo`, `duckduckgo_extra`, `marginalia`, `mojeek`, `brave`, `google`, `bing`, `startpage`, `qwant`, `yahoo`, `yandex`
-  - `"dev"`: `github`, `gitlab`, `stackoverflow`, `stackexchange`, `hackernews`, `mdn`, `archlinux`, `npm`, `pypi`, `crates`, `docker_hub`, `marginalia`
-  - `"science"`: `arxiv`, `pubmed`, `crossref`, `openalex`, `wikipedia`, `wikidata`
-  - `"packages"`: `npm`, `pypi`, `crates`, `docker_hub`, `github`, `gitlab`
-  - `"news"`: `wikinews`, `hackernews`, `reddit`, `google_news`, `bing_news`, `yahoo_news`
-  - `"media"`: `unsplash`, `peertube`, `vimeo`, `youtube_noapi`, `google_images`, `bing_images`, `qwant_images`
-  - `"all"`: All 41 engines below.
+  - Agent, general and image presets adapt to the query. Use `adaptive: false` to run the static lists below. Explicit engines or categories always use static selection. See [configuration and monthly budgets](provider-guide.md).
+  - `"agent"` selects `wikipedia`, `wikidata`, `duckduckgo`, `duckduckgo_extra`, `marginalia`, `mojeek`, `brave`, `hackernews`, `stackoverflow`, `reddit`, `github`, `mdn`, `arxiv`, `openalex`.
+  - `"open_apis"` selects `mwmbl`, `wiby`, `openlibrary`, `wikivoyage`, `wikibooks`, `wikiquote`, `wikisource`, `wikispecies`, `wikiversity`, `wiktionary`, `internet_archive`, `europe_pmc`, `wikipedia`, `wikidata`, `duckduckgo`, `marginalia`, `arxiv`, `pubmed`, `crossref`, `openalex`, `stackoverflow`, `stackexchange`, `reddit`, `hackernews`, `github`, `gitlab`, `openstreetmap`, `npm`, `crates`, `docker_hub`, `mdn`, `archlinux`, `wikinews`, `peertube`.
+  - `"general"` selects `bing`, `mwmbl`, `duckduckgo`, `duckduckgo_extra`, `brave`, `mojeek`, `marginalia`, `startpage`, `qwant`, `yahoo`, `wikipedia`, `reddit`.
+  - `"science"` selects `europe_pmc`, `arxiv`, `pubmed`, `crossref`, `openalex`, `wikipedia`, `wikidata`.
+  - `"dev"` selects `stackoverflow`, `stackexchange`, `github`, `gitlab`, `hackernews`, `mdn`, `archlinux`, `npm`, `pypi`, `crates`, `docker_hub`.
+  - `"packages"` selects `npm`, `pypi`, `crates`, `docker_hub`, `github`, `gitlab`.
+  - `"news"` selects `google_news`, `bing_news`, `yahoo_news`, `wikinews`, `reddit`, `hackernews`.
+  - `"images"` selects `bing_images`, `qwant_images`, `google_images`, `unsplash`, `wikidata_images`, `wikicommons_images`, `nasa_images`, `inaturalist`, `artic`, `openverse`.
+  - `"media"` selects `wikidata_images`, `wikicommons_images`, `nasa_images`, `inaturalist`, `artic`, `openverse`, `unsplash`, `qwant_images`, `bing_images`, `google_images`, `peertube`, `youtube_noapi`, `vimeo`.
+  - `"all"` selects all 60 keyless engines.
 
-- **Engines supporting `safeSearch: true`** (17 engines — when `safeSearch: true` is passed, engines *not* in this list are skipped with `skippedReason: "safe_search_unsupported"`):
-  `duckduckgo`, `marginalia`, `reddit`, `peertube`, `duckduckgo_extra`, `mojeek`, `brave`, `google`, `bing`, `qwant`, `yahoo`, `yandex`, `bing_news`, `yahoo_news`, `google_images`, `bing_images`, `qwant_images`.
+- `safeSearch: true` skips adapters without supported upstream filtering. The default registry supports it for `duckduckgo`, `marginalia`, `reddit`, `peertube`, `duckduckgo_extra`, `mojeek`, `brave`, `google`, `bing`, `qwant`, `yahoo`, `yandex`, `bing_news`, `yahoo_news`, `google_images`, `bing_images`, `qwant_images`, `openverse`. The optional Brave APIs and Pixabay also support filtering.
 
 ---
 
@@ -284,7 +285,7 @@ Pass `FANOUT_LLM_TOOLS` directly as `tools` to any OpenAI-compatible `/v1/chat/c
 
 ```yaml
 search:
-  default_preset: agent          # agent | open_apis | general | dev | science | packages | news | media | all
+  default_preset: agent          # agent | open_apis | general | dev | science | packages | news | images | media | all
   timeout_ms: 6500
   max_results: 10
   rrf_k: 60

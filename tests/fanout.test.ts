@@ -536,7 +536,7 @@ describe("Search cache option scoping, directional paraphrase guards & quota res
 });
 
 describe("Engine validation, safeSearch, StackExchange outage propagation, MV3 security & UI isolation (Findings #1, #2, #6, #7, #8, #12, #13)", () => {
-  it("declares linkedom as a runtime dependency and enforces requiresKey=false across all 41 engines (Findings #1 & #7)", async () => {
+  it("declares linkedom as a runtime dependency and enforces requiresKey=false across all 60 default engines (Findings #1 & #7)", async () => {
     const pkg = JSON.parse(
       readFileSync(resolve(process.cwd(), "package.json"), "utf8")
     ) as { dependencies?: Record<string, string> };
@@ -544,12 +544,13 @@ describe("Engine validation, safeSearch, StackExchange outage propagation, MV3 s
 
     const yamlText = readFileSync(resolve(process.cwd(), "settings.yml"), "utf8");
     const parsed = parseSettingsYaml(yamlText);
-    expect(ALL_ENGINE_IDS).toHaveLength(41);
+    expect(ALL_ENGINE_IDS).toHaveLength(60);
     expect(parsed.defaultPreset).toBe("agent");
     expect(parsed.engines).not.toContain("google");
     expect(parsed.engines).not.toContain("bing");
 
     const createdClient = await FanoutClient.create();
+    expect(createdClient.registry.listDefinitions().map(d => d.id).sort()).toEqual([...ALL_ENGINE_IDS].sort());
     for (const def of createdClient.registry.listDefinitions()) {
       expect(def.requiresKey).toBe(false);
     }

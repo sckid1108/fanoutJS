@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.1.6] - 2026-12-27
+
+- Route agent, general and image searches by subject. Start backups on weak results or slow responses. Stop surplus requests and retain completed matches at the deadline.
+- Add 19 keyless adapters, including Mwmbl, Wiby, Open Library, Wikimedia projects, Europe PMC, NASA, iNaturalist, Openverse, the Art Institute of Chicago and keyless Tavily.
+- Add optional Brave Search, Exa Lite, Tavily, Pexels and Pixabay adapters with a shared monthly request ledger. Support operator-configured SearXNG web and image engines.
+- Show provider health and image previews in the extension. Support the images preset in MCP. Resolve Bing News publisher links and merge duplicate Commons file views.
+- Add a live relevance benchmark and provider compatibility guide.
+
 ## [1.1.5] - 2026-12-27
 
 - Keep image captions, thumbnails and original assets together during fusion. Extract image metadata from Qwant and Google cards.

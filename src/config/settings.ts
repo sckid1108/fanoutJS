@@ -53,6 +53,25 @@ export const ALL_ENGINE_IDS: readonly EngineId[] = [
   "youtube_noapi",
   "vimeo",
   "peertube",
+  "mwmbl",
+  "wiby",
+  "openlibrary",
+  "wikivoyage",
+  "wikibooks",
+  "wikiquote",
+  "wikisource",
+  "wikispecies",
+  "wikiversity",
+  "wiktionary",
+  "internet_archive",
+  "europe_pmc",
+  "tavily_keyless",
+  "wikidata_images",
+  "wikicommons_images",
+  "nasa_images",
+  "inaturalist",
+  "artic",
+  "openverse",
 ] as const;
 
 export const ALL_CATEGORIES: readonly EngineCategory[] = [
@@ -73,8 +92,7 @@ const VALID_FORMAT_SET = new Set<string>(["html", "json", "csv", "rss", "markdow
 
 /**
  * Recommended Zero-Key Presets.
- * `agent` avoids aggressive IP-blocking commercial scrapers (google, bing) during automated LLM bursts,
- * combining resilient official JSON/XML APIs with independent web indices (Marginalia, Mojeek, DDG, Brave).
+ * Static engine lists. The adaptive planner applies to the default agent, general and images presets.
  */
 export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
   agent: [
@@ -94,6 +112,7 @@ export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
     "openalex",
   ],
   open_apis: [
+    "mwmbl", "wiby", "openlibrary", "wikivoyage", "wikibooks", "wikiquote", "wikisource", "wikispecies", "wikiversity", "wiktionary", "internet_archive", "europe_pmc",
     "wikipedia",
     "wikidata",
     "duckduckgo",
@@ -118,6 +137,7 @@ export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
     "peertube",
   ],
   general: [
+    "bing", "mwmbl",
     "duckduckgo",
     "duckduckgo_extra",
     "brave",
@@ -129,7 +149,7 @@ export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
     "wikipedia",
     "reddit",
   ],
-  science: ["arxiv", "pubmed", "crossref", "openalex", "wikipedia", "wikidata"],
+  science: ["europe_pmc", "arxiv", "pubmed", "crossref", "openalex", "wikipedia", "wikidata"],
   dev: [
     "stackoverflow",
     "stackexchange",
@@ -145,7 +165,9 @@ export const ENGINE_PRESETS: Record<EnginePreset, EngineId[]> = {
   ],
   packages: ["npm", "pypi", "crates", "docker_hub", "github", "gitlab"],
   news: ["google_news", "bing_news", "yahoo_news", "wikinews", "reddit", "hackernews"],
+  images: ["bing_images", "qwant_images", "google_images", "unsplash", "wikidata_images", "wikicommons_images", "nasa_images", "inaturalist", "artic", "openverse"],
   media: [
+    "wikidata_images", "wikicommons_images", "nasa_images", "inaturalist", "artic", "openverse",
     "unsplash",
     "qwant_images",
     "bing_images",

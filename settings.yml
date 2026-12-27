@@ -15,7 +15,8 @@ search:
     - csv
     - rss
 
-  # Recommended default engines for automated agent bursts (zero API keys required)
+  # Static agent list. The matching default enables adaptive routing and backup providers.
+  # Set an explicit custom list to restrict which services receive a query.
   engines:
     - wikipedia
     - wikidata

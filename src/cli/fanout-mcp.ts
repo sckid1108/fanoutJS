@@ -18,6 +18,41 @@ import {
   FanoutClient,
 } from "../index.js";
 import type { EnginePreset } from "../types.js";
+import type { Account, ProviderOptions } from "../engines/providers.js";
+
+// No ambient credential discovery. Only explicitly namespaced settings enable these providers.
+function providerSettings() {
+  const ids: string[] = [];
+  const providers: ProviderOptions = { accounts:{} };
+  for (const name of ["brave","exa","tavily","pexels","pixabay"] as Account[]) {
+    const prefix = "FANOUT_"+name.toUpperCase();
+    const key = process.env[prefix+"_KEY"];
+    if (!key) continue;
+    const cap = process.env[prefix+"_MONTHLY_LIMIT"];
+    providers.accounts![name] = {key,monthlyLimit:cap===undefined?undefined:Number(cap)};
+    if (name==="brave") ids.push("brave_api","brave_api_images");
+    else ids.push(name);
+  }
+  const endpoint = process.env.FANOUT_SEARXNG_URL;
+  if (endpoint) {
+    const names=(value?:string)=>value?.split(",").map(s=>s.trim());
+    providers.searxng = {endpoint, engines:names(process.env.FANOUT_SEARXNG_ENGINES),
+      imageEngines:names(process.env.FANOUT_SEARXNG_IMAGES)};
+    ids.push("searxng","searxng_images");
+  }
+  return {providers,ids};
+}
+
+async function createCliClient(settingsYaml?:string) {
+  const {providers} = providerSettings();
+  if (Object.keys(providers.accounts!).length) {
+    const path=process.env.FANOUT_USAGE_DB;
+    if (!path || path===":memory:") throw new Error("Set FANOUT_USAGE_DB to a persistent SQLite path for keyed providers");
+    const { SqliteProviderUsage }=await import("../node.js");
+    providers.usage=new SqliteProviderUsage(resolve(path));
+  }
+  return FanoutClient.create({settingsYaml,providers});
+}
 
 export const SUPPORTED_MCP_PROTOCOL_VERSIONS = [
   "2025-11-25",
@@ -1412,7 +1447,7 @@ Usage:
   fanout-mcp --check-engines [options]              Probe zero-key search providers and print readiness table
 
 Options for --check-engines:
-  --preset <name>       Engine preset (agent, open_apis, general, dev, science, packages, news, media, all)
+  --preset <name>       Engine preset (agent, open_apis, general, dev, science, packages, news, images, media, all)
   --engines <csv>       Comma-separated engine IDs (e.g. wikipedia,marginalia,github)
   --query <text>        Canary search query (default: "typescript")
   --timeout <ms>        Per-engine timeout in ms (default: 6000)
@@ -1603,7 +1638,7 @@ export async function runCliCommand(
     try {
       parseEnginesParam(engines, {
         strict: true,
-        allowedIds: new Set<string>(ALL_ENGINE_IDS),
+        allowedIds: new Set<string>([...ALL_ENGINE_IDS, ...providerSettings().ids]),
       });
     } catch (err) {
       return failCli(err instanceof Error ? err.message : String(err));
@@ -1618,7 +1653,7 @@ export async function runCliCommand(
       const abs = resolve(target);
       const rawYaml = readFileSync(abs, "utf8");
       const parsed = parseSettingsYaml(rawYaml, {
-        allowedEngineIds: new Set<string>(ALL_ENGINE_IDS),
+        allowedEngineIds: new Set<string>([...ALL_ENGINE_IDS, ...providerSettings().ids]),
       });
       const summary = {
         ok: true,
@@ -1646,7 +1681,7 @@ export async function runCliCommand(
   if (checkEnginesMode) {
     try {
       const { yaml } = loadOptionalYaml(configPath);
-      const client = customClient ?? (await FanoutClient.create({ settingsYaml: yaml }));
+      const client = customClient ?? (await createCliClient(yaml));
       const report = await client.checkEngines({
         preset,
         engines,
@@ -1672,7 +1707,7 @@ export async function startStdioMcpServer(
   options?: McpStreamServerOptions
 ): Promise<McpStreamServerHandle> {
   const { yaml } = loadOptionalYaml(configPath);
-  const client = await FanoutClient.create({ settingsYaml: yaml });
+  const client = await createCliClient(yaml);
   return attachMcpStreamServer(client, process.stdin, process.stdout, options);
 }
 

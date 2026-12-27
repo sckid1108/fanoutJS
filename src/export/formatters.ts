@@ -234,6 +234,8 @@ function formatUnbudgetedSearchMarkdown(
         r.publishedAt ? ` · Published: ${r.publishedAt}` : ""
       }${provenanceSuffix}*`,
       "",
+      ...(r.categories.includes("images") && (r.mediaUrl || r.thumbnailUrl)
+        ? ["Image: " + safeHtmlHref(r.mediaUrl || r.thumbnailUrl || ""), [r.author, r.metadata?.license].filter(Boolean).join(" · ")] : []),
       r.compressedExcerpt || r.snippet || "*(No snippet)*",
       ""
     );

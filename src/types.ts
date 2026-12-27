@@ -19,6 +19,7 @@ export type EnginePreset =
   | "science"
   | "dev"
   | "news"
+  | "images"
   | "media"
   | "packages"
   | "open_apis"
@@ -70,7 +71,34 @@ export type EngineId =
   | "unsplash"
   | "youtube_noapi"
   | "vimeo"
-  | "peertube";
+  | "peertube"
+  | "mwmbl"
+  | "wiby"
+  | "openlibrary"
+  | "wikivoyage"
+  | "wikibooks"
+  | "wikiquote"
+  | "wikisource"
+  | "wikispecies"
+  | "wikiversity"
+  | "wiktionary"
+  | "internet_archive"
+  | "europe_pmc"
+  | "tavily_keyless"
+  | "wikidata_images"
+  | "wikicommons_images"
+  | "nasa_images"
+  | "inaturalist"
+  | "artic"
+  | "openverse"
+  | "searxng"
+  | "searxng_images"
+  | "brave_api"
+  | "brave_api_images"
+  | "exa"
+  | "tavily"
+  | "pexels"
+  | "pixabay";
 
 export interface RawEngineHit {
   engine: EngineId;
@@ -172,7 +200,7 @@ export interface EngineDefinition {
   categories: EngineCategory[];
   weight: number;
   agentSafe: boolean;
-  requiresKey: false;
+  requiresKey: boolean;
   supportsSafeSearch: boolean;
   /**
    * Optional explicit discriminator (`version` or `cacheKey`) allowing distinct custom adapter
@@ -205,7 +233,7 @@ export interface EngineRunOutcome {
   hitCount: number;
   elapsedMs: number;
   partialFailure?: boolean;
-  skippedReason?: "circuit_open" | "disabled" | "safe_search_unsupported";
+  skippedReason?: "circuit_open" | "disabled" | "stopped" | "safe_search_unsupported";
   error?: string;
 }
 
@@ -264,6 +292,8 @@ export interface WebSearchOptions {
   /** Comma-separated string ("wikipedia,marginalia,brave") or array of EngineIds */
   engines?: EngineId[] | string;
   preset?: EnginePreset;
+  /** Disable routed fallback when reproducing a static preset. Explicit engine lists are always static. */
+  adaptive?: boolean;
   categories?: EngineCategory[] | string;
   maxResults?: number;
   maxPerEngine?: number;

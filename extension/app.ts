@@ -104,6 +104,31 @@ export function initExtensionApp(
     }
   }
 
+  function renderHealth(res: WebSearchResponse): void {
+    const body = rootDoc.getElementById("health-rows");
+    const summary = rootDoc.getElementById("health-summary");
+    if (!body || !summary || !client.registry) return;
+    body.replaceChildren();
+    const rows = client.registry.getHealthSnapshots();
+    const outcomes = new Map(res.engineOutcomes.map(o => [o.engine,o]));
+    const active = rows.filter(r => r.totalCalls || outcomes.has(r.id));
+    summary.textContent = active.length + " providers seen · " + active.filter(r => !r.healthy).length +
+      " cooling down" + (res.fromCache ? " · cached results" : "");
+    for (const r of active) {
+      const o = outcomes.get(r.id);
+      const tr = rootDoc.createElement("tr");
+      const status = o?.skippedReason || (o?.partialFailure ? "partial" : o?.ok ? o.hitCount+" hits" : o ? "failed" : "idle");
+      for (const value of [r.id,status,r.totalCalls,r.totalErrors,r.avgLatencyMs+" ms",
+          r.healthy ? "—" : new Date(r.cooldownUntil).toLocaleTimeString()]) {
+        const cell = rootDoc.createElement("td");
+        cell.textContent = String(value);
+        tr.appendChild(cell);
+      }
+      tr.title = o?.error || r.lastError || "";
+      body.appendChild(tr);
+    }
+  }
+
   function updateStatsPill(): void {
     const s = client.getSavingsReport();
     statsSummary.textContent = `${s.totalSearches} searches · ${s.totalFetches} pages read · ${s.savingsPct}% tokens saved`;
@@ -189,6 +214,18 @@ export function initExtensionApp(
         p.setAttribute("style", "font-size: 0.88rem; white-space: pre-wrap;");
         p.textContent = r.compressedExcerpt || r.snippet || "(No snippet)";
 
+        const preview = normalizeHttpUrl(r.thumbnailUrl || r.mediaUrl || "");
+        if (r.categories?.includes("images") && preview) {
+          const img = rootDoc.createElement("img");
+          img.alt = r.title;
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.style.cssText = "max-width:100%;max-height:220px;object-fit:contain";
+          img.addEventListener("error", () => { img.hidden = true; }, {once:true});
+          img.src = preview;
+          card.appendChild(img);
+          p.textContent = [r.author, r.metadata?.license, p.textContent].filter(Boolean).join(" · ");
+        }
         card.append(h3, meta, p);
         hitsContainer.appendChild(card);
       }
@@ -257,6 +294,7 @@ export function initExtensionApp(
 
       const okEngines = res.engineOutcomes.filter((o) => o.ok).length;
       searchTabState.result = res;
+      renderHealth(res);
       searchTabState.status = `${res.results.length} RRF-fused results from ${okEngines}/${res.enginesUsed.length} engines in ${res.elapsedMs}ms (${
         res.fromCache ? `cache: ${res.cacheMatchType}` : "live"
       }) · Raw ~${res.estimatedRawTokens} tok → Compressed ~${res.estimatedCompressedTokens} tok (${res.tokenSavingsPct}% saved)`;
