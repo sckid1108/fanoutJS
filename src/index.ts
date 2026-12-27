@@ -42,7 +42,7 @@ import {
   MAX_CRAWL_MAX_PAGES,
 } from "./crawler/site-crawler.js";
 import { executeCheckEngines } from "./diagnostics/engine-checker.js";
-import { planSearch, runPlan } from "./engines/routing.js";
+import { outdatedOffer, planSearch, runPlan, stalePageReason } from "./engines/routing.js";
 import type { ProviderOptions } from "./engines/providers.js";
 export type { Account, UsageStore, ProviderOptions } from "./engines/providers.js";
 import { EngineRegistry } from "./engines/engine-registry.js";
@@ -662,7 +662,7 @@ export class FanoutClient {
       options?.verifyPreview ? "verified" : "standard",
       allowSimilar ? "v2-similar" : "v2-exact",
       sortedEngines.join(","),
-      ...(plan ? ["adaptive-v2:"+plan.primary.join(",")] : []),
+      ...(plan ? ["adaptive-v2-live:"+plan.primary.join(",")] : []),
       ...(this.settings.allowedEngines && (options?.adaptive ?? this.settings.adaptive) ? ["fixed-list"] : []),
       `lang=${langScope}`,
       `safe=${safeScope}`,
@@ -934,7 +934,7 @@ export class FanoutClient {
       }
       const ranked = this.rankCandidates(rawHits, enginesToRun, plan, trimmedQuery, maxResults, includeLocalIndex, fullResults);
       const { pendingLocalExcerpts, fused } = ranked;
-      const topResults = options?.verifyPreview
+      let topResults = options?.verifyPreview
         ? await this.checkPreviews(fused, maxResults, options, t0 + timeoutMs)
         : ranked.topResults;
       if (topResults.length < ranked.topResults.length) warnings.push("Unavailable previews were omitted.");
@@ -948,6 +948,7 @@ export class FanoutClient {
       const deepReadDeps: SearchDeepReadDependency[] = [];
 
       const deepReadTargetSet = new Set<FusedSearchHit>();
+      const stale = new Set<FusedSearchHit>();
 
       if (deepReadCount > 0 && topResults.length > 0 && !rawHits.every(h => plan && plan.score(h) < 1)) {
         const targets = topResults
@@ -990,6 +991,16 @@ export class FanoutClient {
               );
               assertSearchNotAborted();
               this.stats.totalFetches += 1;
+              if (plan && !plan.image) {
+                const reason = stalePageReason(hit.url, hit.title, trimmedQuery, doc);
+                if (reason) {
+                  warnings.push(reason + " omitted: " + hit.url);
+                  stale.add(hit);
+                  deepReadFailed = true;
+                  return;
+                }
+              }
+              if (doc.publishedTime && !hit.publishedAt) hit.publishedAt = doc.publishedTime;
               hit.fetchedMarkdown = doc.markdown;
               hit.truncated = doc.truncated;
               hit.excerptSource = "live_page";
@@ -1052,6 +1063,7 @@ export class FanoutClient {
                 (fetchErr instanceof RobotsBlockedError && !fetchErr.temporaryOutage);
               const isHttpRemoval = fetchErr instanceof HttpError && [404, 410, 451].includes(fetchErr.status);
 
+              if (plan && !plan.image && isHttpRemoval) stale.add(hit);
               if (isHttpRemoval || isPolicyOrMediaRemoval) {
                 // Authoritative removal (`G09`): keep offline index intact, exclude withdrawn offline text
                 // from the live result, record provenance, and surface an explicit retrieval warning.
@@ -1103,6 +1115,21 @@ export class FanoutClient {
             throw s.reason;
           }
         }
+      }
+
+      if (stale.size) {
+        // Backfill from the scored pool without exceeding deepReadTopN or bypassing preview checks.
+        const candidates = options?.verifyPreview ? topResults : fused;
+        topResults = candidates.filter(hit => !stale.has(hit)).slice(0, maxResults);
+      }
+
+      if (plan && !plan.image && topResults.some(hit => hit.liveFetchStatus === "ok")) {
+        // Keep outage diagnostics and offline copies, but lead with accessible evidence.
+        const penalty = (hit: FusedSearchHit) => {
+          if (hit.liveFetchStatus === "unavailable" || hit.liveFetchStatus === "removed") return 2;
+          return outdatedOffer(trimmedQuery, hit.publishedAt) ? 1 : 0;
+        };
+        topResults.sort((a, b) => penalty(a) - penalty(b));
       }
 
       // Attach deferred local_index excerpts ONLY to merged hits that were NOT targeted for live deep reading (e.g. `deepReadTopN: 0`)

@@ -1,6 +1,6 @@
 import { FANOUT_USER_AGENT } from "../version.js";
 import type { EngineCategory, EngineContext, EngineDefinition, EngineId, RawEngineHit, TransportRequest } from "../types.js";
-import { assertNoMediaWikiApiError, EngineBlockedError, resolveWikimediaLanguageLabel } from "./open-api-engines.js";
+import { assertNoMediaWikiApiError, EngineBlockedError, retryAfterMs, resolveWikimediaLanguageLabel } from "./open-api-engines.js";
 
 type Item = Omit<RawEngineHit, "engine" | "category" | "rank">;
 export type Lookup = (query: string, ctx: EngineContext, n: number) => Promise<Item[]>;
@@ -33,11 +33,8 @@ export async function json(ctx: EngineContext, url: string, options: Partial<Tra
     timeoutMs: ctx.timeoutMs, maxBytes: 2_097_152, ...options, url,
     headers: { Accept: "application/json", "User-Agent": userAgent, ...options.headers }
   });
-  if ([403, 429].includes(res.status)) {
-    const retry = res.headers["retry-after"];
-    const ms = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
-    throw new EngineBlockedError(new URL(url).hostname, res.status, "provider unavailable",
-      Number.isFinite(ms) && ms > 0 ? ms : undefined);
+  if ([403, 429, 503].includes(res.status)) {
+    throw new EngineBlockedError(new URL(url).hostname, res.status, "provider unavailable", retryAfterMs(res.headers));
   }
   if (!res.ok || res.truncated) throw new Error(res.truncated ? "Incomplete API response" : "HTTP " + res.status);
   let data;

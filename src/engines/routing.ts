@@ -5,7 +5,7 @@ import { canonicalizeUrl } from "../fusion/canonical-url.js";
 import { stemToken as stem } from "../ranker/bm25.js";
 
 const filler = new Set("my much best too after any it should would could help need guide a an the of to and in on for from with what which is are can i me please how when where why who do does did tell about show find search get latest current today news official website open opening hours time times near prices price photos photo picture pictures images image".split(" "));
-const tokens = (s: string) => s.normalize("NFKC").toLowerCase()
+const tokens = (s: string): string[] => s.normalize("NFKC").toLowerCase()
   .replace(/夕陽|夕焼け|日没|落日/g, "夕日")
   .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)|([^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)/gu, " $& ")
   .match(/[\p{L}\p{M}\p{N}]+(?:[+#]+)?/gu) ?? [];
@@ -16,6 +16,36 @@ export interface SearchPlan {
   query: string;
   image: boolean;
   score: (hit: RawEngineHit) => number;
+}
+
+// Only disqualify a redirect when it loses the article path and the landing page
+// has no substantive overlap with the original result. URL changes alone are normal.
+export function stalePageReason(requested: string, title: string, query: string,
+  page: { finalUrl: string; title: string; markdown: string }): string | undefined {
+  if (/^(?:404(?:\s*[:–—|-]\s*|\s+))?(?:page not found|page no longer available|article not found|content not found)(?:$|\s*[|–—:-])/i.test(page.title.trim())) {
+    return "Page reports missing content";
+  }
+  if (page.finalUrl === requested) return;
+  const before = new URL(requested);
+  const after = new URL(page.finalUrl);
+  const path = after.pathname.replace(/\/+$/, "");
+  if (path === before.pathname.replace(/\/+$/, "") ||
+      (path && !/\/(?:index(?:\.\w+)?|home|news|blog|articles|archive|press|search|updates)$/i.test(path))) return;
+
+  const terms = (s: string) => tokens(s).filter(w => !filler.has(w) && w.length >= 2).map(stem);
+  const evidence = new Set(terms(page.title + " " + page.markdown.slice(0, 6000)));
+  const subject = terms(query);
+  const heading = terms(title.split(/\s+[|–—]\s+/u, 1)[0]);
+  if (subject.length && heading.length && ![...subject, ...heading].some(w => evidence.has(w))) {
+    return "Redirect to an unrelated landing page";
+  }
+}
+
+export function outdatedOffer(query: string, published?: string | null): boolean {
+  if (!published || /\b(?:19|20)\d\d\b/.test(query)) return false;
+  if (!/\b(?:buy|shop|pricing|prices?|deals?)\b|купить|покупка|购买|購入/i.test(query)) return false;
+  const year = new Date(published).getUTCFullYear();
+  return year < new Date().getUTCFullYear() - 2;
 }
 
 export function planSearch(query: string, settings: FanoutSettings, options: WebSearchOptions | undefined, registry: EngineRegistry): SearchPlan | undefined {
@@ -30,28 +60,61 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
   const negatives = Array.from(subject.matchAll(exclude), x => stem(x[1]));
   const termsSubject = image ? subject : subject.replace(/^(?:如何|怎么|怎樣|怎样)(?=\p{Script=Han})/u, "");
   const all = tokens(termsSubject.replace(exclude, " "));
+  let listSize: string | undefined;
   if (!image && /^(?:top\s+)?\d+\s+(?:best|top)\b|^top\s+\d+\s/i.test(termsSubject)) {
     const at = all.findIndex(w => /^\d+$/.test(w));
-    if (at >= 0) all.splice(at, 1);
+    if (at >= 0) [listSize] = all.splice(at, 1);
   }
   const terms = all.filter(w => image ? !["a","an","the","of","for","on","in","at","and","with","photos","images","pictures"].includes(w) : !filler.has(w));
+  const vs = terms.indexOf("vs");
+  if (!image && vs > 0 && vs < terms.length - 1) terms.splice(vs, 1);
   const words = [...new Set((terms.length ? terms : all).map(stem))];
+  const connectors = !image && /\b(?:usb|hdmi|ethernet|thunderbolt|displayport)\b/i.test(subject) &&
+    /\bconnections?\b/i.test(subject);
+  const gerunds = new Set(image ? [] : terms.filter(w => /^[a-z]{3,}ing$/.test(w)).map(stem));
   const contains = (s: string, w: string) => s.includes(" " + w + " ") ||
+    (connectors && w === "connect" && /\b(?:connector|port|cable)\b/.test(s)) ||
+    (gerunds.has(w) && s.includes(" " + w + "e ")) ||
     (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w) && s.includes(w));
+  // A single adjacent swap in a documentation query can make a typo page look
+  // better than the actual manual. Require the correction in both host and title.
+  const docsQuery = !image && /\b(?:tutorial|documentation|docs|manual)\b/i.test(subject);
   const phrase = " " + words.join(" ") + " ";
   function score(hit: RawEngineHit): number {
     const title = " " + tokens(hit.title).map(stem).join(" ") + " ";
     const target = new URL(hit.url);
     const host = target.hostname;
+    if (!image && /^\/(?:blog\/)?(?:19|20)\d\d\/(?:0?[1-9]|1[0-2])\/?$/.test(target.pathname)
+        && !/\b(?:archive|posts)\b/i.test(subject)) return 0;
+    if (!image && (/^(?:you searched for|search results (?:for|matching))\b/i.test(hit.title.trim()) ||
+        (/^\/(?:search\/?)?$/i.test(target.pathname) && target.searchParams.has("s") &&
+         /\bsearch\b/i.test(hit.title)))) return 0;
     const mdn = host === "developer.mozilla.org";
     const text = image ? title : title + tokens(hit.snippet).map(stem).join(" ") + " " + (mdn ? "javascript " : "");
     if (negatives.some(w => contains(text, w))) return 0;
+    if (!image && negatives.includes("car") && /\b(?:suv|automobile|automotive|sedan|dealership|automaker|vehicle)\b/.test(text)) return 0;
+    // An expired closure announcement should not outrank current route information.
+    if (!image && !/\b(?:\d{4}|closed|closure|history)\b/i.test(subject) &&
+        /\b(?:closed|closure|cancelled|canceled|postponed)\b/i.test(hit.title)) {
+      const year = hit.title.match(/\b(?:19|20)\d\d\b/)?.[0];
+      if (year && Number(year) < new Date().getUTCFullYear()) return 0;
+    }
     const family = (word: string) => !image && /^[a-z]+\d{3,}$/.test(word) &&
       title.split(" ").some(t => t.startsWith(word) && /^[a-z]{1,3}$/.test(t.slice(word.length)));
-    const missing = words.filter(w => !contains(text, w) && !family(w));
+    const titleMatch = (w: string) => contains(title, w) || family(w) ||
+      (connectors && w === "connect" && /\btype\b/.test(title));
+    const missing = words.filter(w => !contains(text, w) && !titleMatch(w));
     if (!words.length || missing.some(w => w.length === 1 || (/\p{N}/u.test(w) && (image || !/^(19|20)\d\d$/.test(w))))) return 0;
     if (image && missing.length > Math.floor(words.length / 5)) return 0;
     if (!image && missing.length) {
+      if (docsQuery && missing.length === 1 && /^[a-z]{5,24}$/.test(missing[0]) &&
+          words.every(w => w === missing[0] || contains(title, w))) {
+        const word = missing[0];
+        for (let i = 1; i < word.length; i++) {
+          const fixed = word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1);
+          if (host.split(".").includes(fixed) && contains(title, fixed)) return 2 + 1.8 + 1.5;
+        }
+      }
       // Keep a meaningful partial match only as a backup. A date alone is never a subject.
       const matched = words.filter(w => !missing.includes(w) && !/^(19|20)\d\d$/.test(w));
       const identifier = matched.some(w => /\d/.test(w) && /\p{L}/u.test(w));
@@ -74,7 +137,7 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     if (image && hit.engine === "wikicommons_images" && words.length === 1 && !leadingSubject) return 0;
     // A taxon like "blue whale catfish" is a different animal from a blue whale.
     if (image && hit.engine === "inaturalist" && title !== phrase) return 0;
-    const titleHits = words.filter(w => contains(title, w) || family(w)).length;
+    const titleHits = words.filter(titleMatch).length;
     if (!titleHits && (image || !text.includes(phrase))) return 0;
     const transactional = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/i.test(query);
     const intentHit = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/.test(title);
@@ -99,6 +162,11 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     const path = target.pathname.toLowerCase().split("/").filter(Boolean);
     const reference = mdn && words.some(w => path.at(-1) === w && path.at(-2) !== w && w !== "javascript");
     const official = title.includes(" official ") && titleHits === words.length;
+    const listMatch = listSize &&
+      /\b(?:best|top)\b/i.test(hit.title) && tokens(hit.title).includes(listSize);
+    const overview = !image && words.length <= 3 && titleHits === words.length &&
+      (/\b(?:overview|explained|introduction|basics|troubleshooting)\b/i.test(hit.title) ||
+       (connectors && /\bguide\b/i.test(hit.title)));
     const guide = !image && /\b(guide|documentation|docs)\b/i.test(query);
     const installTarget = !image && /安装|\binstall\b/i.test(subject) && !/模块|依赖|\b(?:modules?|dependencies|packages?)\b/i.test(subject);
     const addOn = installTarget && /模块|依赖|\b(?:module|dependency|package)\b/i.test(title);
@@ -108,7 +176,7 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     const detail = image && /\b(gear|cockpit|engine|window|patch|part|replica|model|display|booster|produc(?:t|tion)|wheel|interior|manual|diagram)\b/.test(title)
       && !/\b(gear|cockpit|engines?|windows?|patch|parts?|replica|model|display|boosters?|production|wheels?|interior|manual|diagram)\b/i.test(subject);
     return 1 + titleHits / words.length + (primaryDocs ? 1.8 : 0) - (merchandise ? 2 : 0) + (title === phrase ? 1.5 : title.includes(phrase) ? 0.6 : 0)
-      + (tutorial ? 1.5 : 0) - (supportThread ? 3 : 0) + (guide && primaryDocs ? 2 : 0)
+      + (listMatch ? 1.8 : 0) + (tutorial ? 1.5 : overview ? 1.8 : 0) - (supportThread ? 3 : 0) + (guide && primaryDocs ? 2 : 0)
       + (authority ? 1.5 : 0) + (exactHeading ? 1.8 : 0) - (aggregator || copy ? 1.2 : 0) + Math.min(2, focus) * 0.45 + (official ? 2.5 : 0)
       + (entity || reference ? 2 : 0) + (image && leadingSubject ? 0.8 : 0) - (detail ? 2.4 : 0) - (missing.length ? 1.5 : 0)
       + (!image && transactional && intentHit ? 3 : 0)
@@ -160,12 +228,20 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
   signal.addEventListener("abort", finish, { once: true });
   ctx.signal?.addEventListener("abort", cancel, { once: true });
   const deadline = setTimeout(() => { deadlineReached = true; cancel(); }, ctx.timeoutMs);
-  const hedge = setTimeout(() => distinct.size >= goal ? finish() : startBackup(), Math.min(900, ctx.timeoutMs / 2));
+  // Web results from one provider can fill every slot with the same stale index.
+  const enough = () => distinct.size >= goal && (plan.image || sources.size >= 2);
+  const hedge = setTimeout(() => enough() ? finish() : startBackup(), Math.min(900, ctx.timeoutMs / 2));
+  let grace: ReturnType<typeof setTimeout> | undefined;
 
   function startBackup() {
     if (backup || signal.aborted) return;
     backup = true;
     launch(plan.backup);
+    allowSecondSource();
+  }
+  function allowSecondSource() {
+    // A full set from one web provider can wait briefly for an independent result.
+    if (!plan.image && backup && distinct.size >= goal && !grace) grace = setTimeout(finish, 750);
   }
   function launch(ids: EngineId[]) {
     for (const id of ids) {
@@ -187,6 +263,7 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
             // Several pages from one encyclopedia do not replace a general web search.
             const host = new URL(hit.url).hostname;
             const key = plan.image ? hit.mediaUrl || hit.thumbnailUrl! : canonicalizeUrl(hit.url);
+            if (!plan.image && distinct.has(key)) sources.add(id);
             const count = hosts.get(host) ?? 0;
             if (!distinct.has(key) && (plan.image || count < 2)) {
               distinct.add(key);
@@ -200,9 +277,10 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
       }).finally(() => {
         pending--;
         if (signal.aborted) return;
-        if (distinct.size >= goal && (sources.size >= 2 || backup)
-          && (!plan.image || outcomes.some(o => o.engine === "wikidata_images"))) return finish();
-        if (!pending && !backup && distinct.size < goal) startBackup();
+        if (enough() && (!plan.image || ((sources.size >= 2 || backup) &&
+          outcomes.some(o => o.engine === "wikidata_images")))) return finish();
+        if (!pending && !backup && !enough()) startBackup();
+        allowSecondSource();
         if (!pending) finish();
       });
     }
@@ -214,6 +292,7 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
     await done;
   } finally {
     clearTimeout(hedge);
+    clearTimeout(grace);
     clearTimeout(deadline);
     ctx.signal?.removeEventListener("abort", cancel);
     controller.abort();

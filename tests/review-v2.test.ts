@@ -7,7 +7,7 @@ import {
   type EngineDefinition, type FetchTransport, type RawEngineHit,
 } from "../src/public.js";
 import { fuseResultsWithRrf, htmlToCleanMarkdown } from "../src/index.js";
-import { planSearch } from "../src/engines/routing.js";
+import { outdatedOffer, planSearch } from "../src/engines/routing.js";
 import { htmlComplexityExceeded } from "../src/reader/readability-extract.js";
 import { stemToken } from "../src/ranker/bm25.js";
 
@@ -114,6 +114,34 @@ describe("Search, previews and persistence",()=>{
     const topic={...hit("Jaguar — Wikipedia"),url:"https://en.wikipedia.org/wiki/Jaguar"};
     expect(plan.score(topic)).toBeGreaterThan(plan.score({...hit("Jaguar Models"),url:"https://jaguar.com/"}));
     expect(plan.score(topic)).toBeGreaterThan(plan.score({...topic,url:"https://example.edu/copy"}));
+  });
+  it("recognizes web topic variants without loosening the image subject",()=>{
+    expect(score("Mount Fuji hiking trails","Mount Fuji hikes and trails")).toBeGreaterThan(1);
+    expect(score("Mount Fuji hiking trails","Mount Fuji hikes and trails",true)).toBe(0);
+    expect(score("USB connections","USB connector types explained")).toBeGreaterThan(2);
+    expect(score("USB connections","USB price")).toBeLessThan(1);
+    expect(score("Mount Fuji hiking trails","Mount Fuji hiking trails closed for summer 2020")).toBe(0);
+    expect(score("Mount Fuji hiking trails 2020","Mount Fuji hiking trails closed for summer 2020")).toBeGreaterThan(1);
+    expect(score("jaguar -car","Jaguar SUV models")).toBe(0);
+    expect(score("5 best laptops","The 5 best laptops")).toBeGreaterThan(score("5 best laptops","The 4 best laptops"));
+    const plan=planSearch("fix bsod",DEFAULT_SETTINGS,{},new EngineRegistry())!;
+    const entry=hit("How to fix BSOD errors");
+    expect(plan.score({...entry,url:"https://example.org/2019/10/"})).toBe(0);
+    expect(plan.score({...entry,url:"https://example.org/2019/10/fix-bsod/"})).toBeGreaterThan(1);
+  });
+  it("discounts dated shopping advice only when the shopper did not request that period",()=>{
+    expect(outdatedOffer("купить ноутбук","2011-06-13 08:53:11")).toBe(true);
+    expect(outdatedOffer("buy laptop 2011","2011-06-13")).toBe(false);
+    expect(outdatedOffer("laptop teardown","2011-06-13")).toBe(false);
+    expect(outdatedOffer("laptop prices","unknown")).toBe(false);
+  });
+  it("requires title and domain evidence for transposed documentation terms",()=>{
+    const plan=planSearch("pyhton tutorial",DEFAULT_SETTINGS,{},new EngineRegistry())!;
+    const correct={...hit("The Python Tutorial"),url:"https://docs.python.org/3/tutorial/"};
+    expect(plan.score(correct)).toBeGreaterThan(plan.score(hit("Pyhton programming tutorials")));
+    expect(plan.score({...correct,url:"https://example.org/python/"})).toBeLessThan(1);
+    expect(plan.score({...correct,title:"The Rust Tutorial"})).toBeLessThan(1);
+    expect(score("jaguar -car","Build a Jaguar vehicle")).toBe(0);
   });
   it("matches plurals consistently in the index and routing",()=>{
     for (const word of ["function","bearing","setting","connection","string","movie","speed"]) {

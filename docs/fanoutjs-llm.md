@@ -6,9 +6,18 @@
 
 ---
 
-## Revision 1 integration checks
+## Revision 2 integration checks
 
-Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 1 deployment](MIGRATION.md#revision-1).
+Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 2 deployment](MIGRATION.md#revision-2).
+
+Pin `v2.0.0+rev.2`. For answers that require live sources, request a positive `deepReadTopN` and use `forceFresh: true` when cached content is unsuitable. A result promoted after a removal can lack a read status.
+
+| Evidence | How to use it |
+|---|---|
+| `liveFetchStatus: "ok"` | Check the extracted passage for relevance and age before citing it. |
+| No live status | Treat a provider snippet as a lead. Fetch the page if the answer relies on it. |
+| `"unavailable"` or `"removed"` | Report the access issue. Label any offline fallback explicitly. |
+| Provider error or block | Inspect `engineOutcomes`. Allow the registry to enforce cooldowns and use other permitted sources. |
 
 ## 1. Runtime & Entry-Point Decision Matrix
 
@@ -90,7 +99,7 @@ const res = await client.webSearch("Raft leader election split vote", {
   maxResults: 10,                // 0 returns empty results
   maxPerEngine: 10,
   timeoutMs: 6500,
-  deepReadTopN: 3,               // 0 = snippet-only search (fastest); N > 0 fetches & compresses top N pages
+  deepReadTopN: 3,               // 0 skips reads. A positive N attempts up to N pages.
   maxOutputTokens: 1600,         // hard token ceiling on formattedOutput & synthesizedContextMarkdown
   fullResults: false,            // true = uncompressed excerpts
   freshness: "auto",             // "auto" | "live" (15m) | "current" (6h) | "evergreen" (7d)
@@ -343,7 +352,7 @@ cache:
 | `SsrfBlockedError` | Target URL, redirect hop, or `dnsLookup` IP is private/loopback/link-local/intranet. | Do NOT bypass blindly. Report blocked private target to user, or set `allowPrivateNetworks: true` / `allowedHosts` only if user explicitly requested LAN access. |
 | `RobotsBlockedError` | Target path is disallowed by `/robots.txt` (or `/robots.txt` returned `5xx`) while `respectRobotsTxt` is active. | Skip URL and choose an alternative public result or snippet. |
 | `UnsupportedMediaTypeError` | `webFetch` encountered binary media (`application/pdf`, images, archives, audio/video). | Keep search snippet or route URL to a dedicated PDF/binary parser instead of HTML reader. |
-| `EngineBlockedError` | Upstream search provider returned `403`/`429`, MediaWiki throttle, or anti-bot DOM challenge. | Handled automatically inside `webSearch` (opens 5-minute circuit breaker); throw from custom `EngineDefinition.search` on rate limits. |
+| `EngineBlockedError` | Upstream search provider returned `403`, `429` or `503`, a MediaWiki throttle or a detected challenge. | The registry uses the supplied retry interval or defaults to five minutes. Custom adapters can pass `retryAfterMs` to `EngineBlockedError`. |
 | `TypeError` | Invalid argument type passed to `dispatchFanoutToolCall` (e.g. non-object `args` or non-string `query`). | Fix tool argument types to match Section 4 schema before retrying. |
 | `RangeError` | `maxOutputTokens` is too small to serialize a valid structured `rss`, `json`, or `html` envelope. | Increase `maxOutputTokens` (use `>= 60` for RSS/JSON envelopes) or request `format: "markdown"`. |
 

@@ -1,10 +1,20 @@
 # fanoutJS 2.0.0 search configuration
 
-## Revision 1 behavior
+## Revision 2 behavior
 
 Inspect `response.routing` and `response.engineOutcomes` for each request. A health check reports endpoint behavior for one canary query. Test a representative query and inspect the actual page or picture before drawing conclusions about relevance. Node requests identify fanoutJS by version. Rate limits, challenge pages and empty results vary by source.
 
 An explicit allowlist wins over adaptive routing. Incompatible presets and categories fail before dispatch. Signed values such as `-12V` and flags such as `-O3` remain part of the subject. A standalone exclusion such as `-car` filters matching words in the available metadata. It cannot exclude every related concept. Weak web matches carry `confidence: "partial"` and a warning. Image matching keeps subject and model constraints. Preview callbacks share a deadline and receive an abort signal.
+
+## Checking pages and handling outages
+
+Adaptive web searches ask for a second provider when one source alone fills the result limit. After backups start, a full set from one provider gets up to 750 ms for corroboration within the discovery deadline. This can send a query to an additional service. Fixed provider lists are unchanged.
+
+With deep reading enabled, adaptive web search omits HTTP 404, 410 and 451 responses, common missing-page titles, and redirects to generic landing pages with no matching subject or heading terms. It favors readable pages over temporary failures. Check `warnings` and each result's `liveFetchStatus`. Replacements come from remaining candidates without extra reads. They can be unverified. Setting `deepReadTopN: 0` disables live page checks. For an uncached check, set `forceFresh: true` and choose a positive read limit. Explicit engine searches retain removal diagnostics on the returned hits.
+
+For shopping queries without a year, dated pages more than two calendar years old rank below comparable current or undated results. Check the actual offer and date. Documentation queries can recover a single adjacent letter swap when the corrected term appears in both the title and domain. Bing receives optimization levels without the leading minus sign on supported compiler queries. MDN can receive a narrower API topic. The returned query stays as entered.
+
+Pin `v2.0.0+rev.2` for these changes. Provider cooldowns use valid `Retry-After` seconds or HTTP dates on blocked responses. A CAPTCHA is an access block. A client-rendered page with only a translation string for “no results” is an error. Neither proves there are no matches. Use a representative web query such as `USB connections` for web engines and a visible subject such as `red panda` for image engines.
 
 ## Keyless operation
 
@@ -21,7 +31,7 @@ The default registry has 60 keyless adapters. The agent preset selects primary s
 
 The agent and general presets can contact Bing, Mwmbl and keyless Tavily, among other services. Queries go to third parties. Use an explicit engine list when only certain providers may see a query. Engine overrides and category filters are never broadened. Use `adaptive: false` to run the static preset list and keep a custom engine list in settings for fixed routing. The extension's Health panel shows outcomes, errors, average latency and retry times. Credentials belong in a trusted backend only.
 
-The second wave starts when too few strong matches remain after the first wave, or after up to 900 ms. Early completion uses distinct candidate URLs and limits the contribution of a single host to the web threshold. The common deadline applies to discovery. Optional deep reads run afterward. Use `deepReadTopN: 0` to measure discovery alone. The selector uses lexical and domain signals. A high score cannot certify official status or establish what the pixels show.
+The second wave starts when the first wave finishes without enough independent matches, or after up to 900 ms if more results are needed. Early completion uses distinct candidate URLs and limits the contribution of a single host to the web threshold. The common deadline applies to discovery. Optional deep reads run afterward. Use `deepReadTopN: 0` to measure discovery alone. The selector uses lexical and domain signals. A high score cannot certify official status or establish what the pixels show.
 
 Reuse the client to preserve backoff. To share circuit breakers across clients, pass `{ registry: client.registry }` to another client under the same trust boundary. Doing this also shares configured provider accounts. Do not share registries across tenants. Health is process-local. Anonymous [Mwmbl](https://developer.mwmbl.org/) permits 1,000 requests per IP monthly at one per second. [Keyless Tavily](https://docs.tavily.com/documentation/keyless) can rate-limit immediately. Wiby is intended for smaller, independent sites and can be selected explicitly with `engines: "wiby"`.
 
