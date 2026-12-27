@@ -111,6 +111,9 @@ export class EngineRegistry {
       });
     }
     for (const def of [...configured.definitions, ...(extraEngines ?? [])]) {
+      if (!/^[a-z][a-z0-9_-]{0,79}$/i.test(def.id) || def.id in Object.prototype || def.id === "local_index") {
+        throw new Error("Invalid custom engine ID");
+      }
       this.definitions.set(def.id, def);
       this.customEngineIds.add(def.id);
       this.health.set(def.id, {
@@ -253,6 +256,12 @@ export class EngineRegistry {
       });
     }
 
+    if (settings.allowedEngines) {
+      if (hasExplicitEngines && candidates.some(id => !settings.allowedEngines!.includes(id))) {
+        throw new Error("Search requested a provider outside the configured engine list");
+      }
+      candidates = candidates.filter(id => settings.allowedEngines!.includes(id));
+    }
     return candidates.filter((id) => this.definitions.has(id));
   }
 
@@ -272,6 +281,7 @@ export class EngineRegistry {
     this.registerObservedTransport(baseTransport);
     const wrapped: FetchTransport & { [RAW_TRANSPORT_SYMBOL]?: FetchTransport } = {
       name: baseTransport.name,
+      supportsRedirectHooks: baseTransport.supportsRedirectHooks,
       [RAW_TRANSPORT_SYMBOL]: baseTransport,
       async request(req) {
         if (opts?.signal?.aborted) {
@@ -296,6 +306,15 @@ export class EngineRegistry {
       },
     };
     return wrapped;
+  }
+
+  recordDeadline(id: EngineId, elapsed: number): void {
+    const st = this.health.get(id);
+    if (!st) return;
+    st.totalLatencyMs += elapsed;
+    st.totalErrors++;
+    st.lastError = "Search deadline";
+    if (++st.consecutiveFailures >= 3) st.cooldownUntil = Math.max(st.cooldownUntil, Date.now() + FAILURE_COOLDOWN_MS);
   }
 
   async fanOut(
@@ -371,7 +390,7 @@ export class EngineRegistry {
 
         const engineHits = await def.search(query, engineCtx);
         if (ctx.signal?.aborted) {
-          st.totalCalls = Math.max(0, st.totalCalls - 1);
+          if (ctx.signal?.reason !== "deadline") st.totalCalls = Math.max(0, st.totalCalls - 1);
           return;
         }
         const elapsed = Date.now() - t0;
@@ -411,7 +430,7 @@ export class EngineRegistry {
       } catch (err) {
         // Distinguish caller cancellation (`signal.aborted`) from internal provider `AbortError`s (R08 & F06)
         if (isCallerCancellation(ctx.signal)) {
-          st.totalCalls = Math.max(0, st.totalCalls - 1);
+          if (ctx.signal?.reason !== "deadline") st.totalCalls = Math.max(0, st.totalCalls - 1);
           return;
         }
 

@@ -40,6 +40,7 @@ export function configureProviders(options: ProviderOptions = {}) {
     const def = adapter(id, image ? "images" : "general", build(key), safe, true);
     const fetch = def.search;
     def.search = async (q, ctx) => {
+      if (!ctx.transport.supportsRedirectHooks) throw new Error("Keyed searches require redirect enforcement");
       const cacheKey = JSON.stringify([q, ctx.maxPerEngine, !!ctx.safeSearch]);
       if (account === "pixabay") {
         const saved = store.getImages!(cacheKey);

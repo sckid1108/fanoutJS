@@ -1,3 +1,4 @@
+import { FanoutError } from "../errors.js";
 import { encodePageNamespacePrefix } from "../cache/order-tracker.js";
 import type { CacheStore, FetchTransport } from "../types.js";
 import {
@@ -6,7 +7,7 @@ import {
   type SsrfValidationOptions,
 } from "./ssrf-guard.js";
 
-export class RobotsBlockedError extends Error {
+export class RobotsBlockedError extends FanoutError {
   public readonly url: string;
   public readonly userAgent: string;
   public readonly matchedRule: string;
@@ -34,7 +35,7 @@ export interface RobotsRule {
   pattern: string;
   normalizedPattern: string;
   specificity: number;
-  regex: RegExp;
+  test(path: string): boolean;
 }
 
 export interface RobotsGroup {
@@ -104,20 +105,22 @@ function compileRobotsRule(allow: boolean, rawPattern: string): RobotsRule | nul
   const hasEndAnchor = normalized.endsWith("$");
   const body = hasEndAnchor ? normalized.slice(0, -1) : normalized;
 
-  let regexSrc = "^";
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (ch === "*") {
-      regexSrc += ".*";
-    } else if (/[\\^$.|+?()[\]{}]/.test(ch)) {
-      regexSrc += `\\${ch}`;
-    } else {
-      regexSrc += ch;
+  const parts = body.split("*");
+  // Greedy left-to-right matching is exact for "*" globs and cannot backtrack.
+  const test = (path: string): boolean => {
+    if (!path.startsWith(parts[0])) return false;
+    let pos = parts[0].length;
+    if (parts.length === 1) return !hasEndAnchor || pos === path.length;
+    const last = parts.length - 1;
+    for (let i = 1; i < last; i++) {
+      const at = path.indexOf(parts[i], pos);
+      if (at === -1) return false;
+      pos = at + parts[i].length;
     }
-  }
-  if (hasEndAnchor) {
-    regexSrc += "$";
-  }
+    return hasEndAnchor
+      ? path.length - parts[last].length >= pos && path.endsWith(parts[last])
+      : path.indexOf(parts[last], pos) !== -1;
+  };
 
   return {
     allow,
@@ -125,7 +128,7 @@ function compileRobotsRule(allow: boolean, rawPattern: string): RobotsRule | nul
     normalizedPattern: normalized,
     // RFC 9309 §2.2.2: rule precedence uses normalized octet length of the pattern
     specificity: normalized.length,
-    regex: new RegExp(regexSrc),
+    test,
   };
 }
 
@@ -288,7 +291,7 @@ export function evaluateRobotsTxt(
 
   let winner: RobotsRule | null = null;
   for (const rule of mergedRules) {
-    if (!rule.regex.test(pathAndQuery)) continue;
+    if (!rule.test(pathAndQuery)) continue;
     if (!winner) {
       winner = rule;
     } else if (rule.specificity > winner.specificity) {
@@ -327,9 +330,19 @@ const ROBOTS_CACHE_TTL_MS = 60 * 60 * 1000;
 const ROBOTS_STALE_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
 const ROBOTS_MAX_BYTES = 512 * 1024;
 
+class RobotsCache extends Map<string, CachedOriginRobots> {
+  override set(key: string, entry: CachedOriginRobots) {
+    const now = Date.now();
+    for (const [k, v] of this) if (v.expiresAt <= now) this.delete(k);
+    this.delete(key);
+    if (this.size >= 128) this.delete(this.keys().next().value!);
+    return super.set(key, entry);
+  }
+}
+
 export class RobotsTxtPolicy {
-  private readonly memCache = new Map<string, CachedOriginRobots>();
-  private readonly lastGoodFallback = new Map<string, CachedOriginRobots>();
+  private readonly memCache = new RobotsCache();
+  private readonly lastGoodFallback = new RobotsCache();
   private readonly inFlight = new Map<string, Promise<ParsedRobotsTxt | null>>();
 
   async getOriginRobots(

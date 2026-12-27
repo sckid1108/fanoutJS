@@ -11,6 +11,7 @@ export interface ReadabilityExtraction {
   excerpt: string;
   cleanHtml: string;
   textContent: string;
+  limited?: boolean;
   method: "readability" | "semantic-fallback";
 }
 
@@ -162,13 +163,44 @@ function annotateAndCollectCodeLanguageClasses(doc: Document): string[] {
   return Array.from(preserved);
 }
 
+// Bound work before building either DOM and recheck the actual tree before Readability.
+export function htmlComplexityExceeded(html: string): boolean {
+  if (html.length > 2_000_000) return true;
+  let depth = 0, tags = 0;
+  for (const m of html.matchAll(/<(\/?)([a-z][\w:-]*)\b[^<>]*>/gi)) {
+    if (++tags > 18000) return true;
+    if (m[1]) depth = Math.max(0, depth - 1);
+    else if (!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(m[2]) && !m[0].endsWith("/>")) {
+      if (++depth > 180) return true;
+    }
+  }
+  return false;
+}
+
+function boundedText(html: string, url: string): ReadabilityExtraction {
+  const fragment = html.slice(0, 400000);
+  const start = fragment.search(/<(?:body|main|article)\b/i);
+  const text = fragment.slice(Math.max(0, start)).replace(/<(script|style|noscript|template|svg)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<[^<>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 32000);
+  return { title: url, byline: null, siteName: null, publishedTime: null, lang: null,
+    excerpt: text.slice(0,240), textContent: text, cleanHtml: "", method: "semantic-fallback", limited: true };
+}
+
 export function extractReadableHtml(
   rawHtml: string,
   finalUrl: string,
   dom: DomParserProvider,
   charThreshold = 220
 ): ReadabilityExtraction {
+  if (htmlComplexityExceeded(rawHtml)) return boundedText(rawHtml, finalUrl);
   const doc = dom.parseHtml(rawHtml);
+  const stack: Array<[Element, number]> = doc.documentElement ? [[doc.documentElement,0]] : [];
+  let count = 0;
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (depth > 180 || ++count > 12000) return boundedText(rawHtml, finalUrl);
+    for (let child = node.firstElementChild; child; child = child.nextElementSibling) stack.push([child,depth+1]);
+  }
   absolutizeDocumentUrls(doc, finalUrl);
   const preservedCodeClasses = annotateAndCollectCodeLanguageClasses(doc);
 

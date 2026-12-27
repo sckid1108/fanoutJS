@@ -12,7 +12,7 @@ function escapeTextForHtmlPre(raw: string): string {
 
 /**
  * Isomorphic DOMParser provider:
- * - Uses native `globalThis.DOMParser` directly in browsers and Manifest V3 extension pages / offscreen docs.
+ * - Uses native `globalThis.DOMParser` directly in browsers and Manifest V3 extension pages.
  * - Accepts an explicit `DOMParser` constructor (e.g. `linkedom`'s `DOMParser`) or lazily loads `linkedom` in Node/CLI.
  */
 export class IsomorphicDomParser implements DomParserProvider {
@@ -24,12 +24,15 @@ export class IsomorphicDomParser implements DomParserProvider {
 
   static async create(customDomParser?: DomParserCtor): Promise<IsomorphicDomParser> {
     if (!customDomParser && typeof globalThis.DOMParser === "undefined" && !cachedFallbackCtor) {
-      const modName = "linkedom";
+      // Source tests run before packaging. Compiled Node consumers load the versioned bundle.
+      const modName = /\.ts(?:\?|$)/.test(import.meta.url) ? "linkedom" : "./dom-runtime.js";
       const mod = (await import(/* @vite-ignore */ modName)) as { DOMParser: DomParserCtor };
       cachedFallbackCtor = mod.DOMParser;
     }
     return new IsomorphicDomParser(customDomParser ?? cachedFallbackCtor ?? undefined);
   }
+
+  get workerCompatible(): boolean { return this.customCtor === cachedFallbackCtor; }
 
   private resolveCtor(): DomParserCtor {
     if (this.customCtor) return this.customCtor;
@@ -38,7 +41,7 @@ export class IsomorphicDomParser implements DomParserProvider {
     }
     if (cachedFallbackCtor) return cachedFallbackCtor;
     throw new Error(
-      "DOMParser is not available in this scope. In MV3 background service workers, delegate parsing to offscreen.html or run inside an extension page; in Node.js, use await IsomorphicDomParser.create()."
+      "DOMParser is not available in this scope. In MV3 background service workers, run inside an extension page; in Node.js, use await IsomorphicDomParser.create()."
     );
   }
 

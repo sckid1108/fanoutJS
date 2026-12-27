@@ -1794,7 +1794,7 @@ describe("v1.1.2 Review & Repair Plan Regressions (R01–R18)", () => {
   });
 
   it("R15 (P2): detects direct CLI execution across symlinks via realpathSync, runs --check-config & stdio handshake, and keeps module import side-effect free", async () => {
-    expect(FANOUT_VERSION).toBe("1.1.6");
+    expect(FANOUT_VERSION).toBe("2.0.0");
     const builtCli = resolve(process.cwd(), "dist/cli/fanout-mcp.js");
 
     // Importing the MCP module as a library has zero startup side effects and returns false when argv[1] is Vitest
@@ -1859,7 +1859,7 @@ describe("v1.1.2 Review & Repair Plan Regressions (R01–R18)", () => {
         expect(firstReply).toMatchObject({
           jsonrpc: "2.0",
           id: 1,
-          result: { serverInfo: { version: "1.1.6" } },
+          result: { serverInfo: { version: "2.0.0" } },
         });
       } finally {
         child.kill();

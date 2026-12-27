@@ -1,4 +1,4 @@
-# fanoutJS 1.1.6 search configuration
+# fanoutJS 2.0.0 search configuration
 
 ## Keyless operation
 

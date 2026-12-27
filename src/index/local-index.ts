@@ -373,6 +373,8 @@ export interface LocalIndexCausalTicket {
 }
 
 export interface LocalDocumentIndexOptions {
+  maxDocuments?: number;
+  maxBytes?: number;
   /**
    * Optional explicit cache identity allowing distinct client/runtime instances backed by
    * the same logical index to deliberately share hybrid `webSearch(..., { includeLocalIndex: true })`
@@ -388,6 +390,8 @@ export interface LocalDocumentIndexOptions {
  * runs identically in Node.js, browsers, Manifest V3 service workers, WebView2, and TinyJS,
  * and supports atomic JSON / durable `CacheStore` persistence for instant offline retrieval.
  */
+class IndexCapacityError extends RangeError {}
+
 export class LocalDocumentIndex {
   private documents = new Map<string, IndexedLocalDocument>();
   private canonicalToId = new Map<string, string>();
@@ -414,7 +418,17 @@ export class LocalDocumentIndex {
   private readonly instanceId: string;
   private readonly explicitCacheId?: string;
 
+  private readonly maxDocuments: number;
+  private readonly maxBytes: number;
+  private storedBytes = 0;
+  private bytes(doc: IndexedLocalDocument) {
+    return new TextEncoder().encode(JSON.stringify(doc)).length;
+  }
+
   constructor(options?: LocalDocumentIndexOptions) {
+    this.maxDocuments = options?.maxDocuments ?? 1000;
+    this.maxBytes = options?.maxBytes ?? 32 * 1024 * 1024;
+    if (![this.maxDocuments, this.maxBytes].every(v => Number.isSafeInteger(v) && v > 0)) throw new RangeError("Invalid local index capacity");
     this.instanceId = generateIndexInstanceId();
     const trimmedCacheId = options?.cacheId?.trim();
     this.explicitCacheId = trimmedCacheId || undefined;
@@ -668,6 +682,7 @@ export class LocalDocumentIndex {
       this._revision += 1;
     }
     this.documents.clear();
+    this.storedBytes = 0;
     this.canonicalToId.clear();
     this.postings.clear();
     this.docTermMaps.clear();
@@ -878,6 +893,13 @@ export class LocalDocumentIndex {
       ...(isTruncated ? { truncated: true } : {}),
     };
 
+    // Reject before replacement. Never discard a user-saved document to admit a crawl.
+    const replaced = new Set([existingDirect, existingByCanonDoc].filter((x): x is IndexedLocalDocument => !!x));
+    let projected = this.storedBytes + this.bytes(doc);
+    for (const old of replaced) projected -= this.bytes(old);
+    if (projected > this.maxBytes || this.documents.size - replaced.size >= this.maxDocuments) {
+      throw new IndexCapacityError("Local index capacity exceeded");
+    }
     // Now that ALL validation and derived fields succeeded without throwing, atomically replace any prior record (R14)
     if (this.documents.has(id)) {
       this.removeByIdInternal(id);
@@ -1011,7 +1033,9 @@ export class LocalDocumentIndex {
 
     const beforeRev = this._revision;
     const beforeSize = this.documents.size;
-    const saved = this.upsertDocumentInternal(
+    let saved: IndexedLocalDocument;
+    try {
+      saved = this.upsertDocumentInternal(
       {
         url: targetUrl,
         title: doc.title,
@@ -1025,6 +1049,10 @@ export class LocalDocumentIndex {
       { preserveExistingTagsWhenOmitted: true }
     );
 
+    } catch (err) {
+      if (err instanceof IndexCapacityError) return { accepted: false, document: null };
+      throw err;
+    }
     if (beforeSize === 0 && this.documents.size === 0) {
       return { accepted: false, document: null };
     }
@@ -1343,7 +1371,7 @@ export class LocalDocumentIndex {
       throw new Error("Invalid SerializedLocalDocumentIndex payload.");
     }
 
-    const staged = new LocalDocumentIndex();
+    const staged = new LocalDocumentIndex({maxDocuments:this.maxDocuments, maxBytes:this.maxBytes});
     for (let i = 0; i < data.documents.length; i++) {
       const rawDoc = data.documents[i] as Partial<IndexedLocalDocument> | null | undefined;
       if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {
@@ -1401,6 +1429,7 @@ export class LocalDocumentIndex {
     }
 
     // All records validated cleanly — commit replacement atomically and advance causal reset boundary (G02 & Ponytail #2)
+    this.storedBytes = staged.storedBytes;
     this.documents = staged.documents;
     this.canonicalToId = staged.canonicalToId;
     this.postings = staged.postings;
@@ -1543,6 +1572,7 @@ export class LocalDocumentIndex {
     this.corpusSum2 = (this.corpusSum2 + digest[1]) >>> 0;
 
     const effectiveLength = Math.max(1, weightedLength);
+    this.storedBytes += this.bytes(doc);
     this.documents.set(doc.id, doc);
     this.canonicalToId.set(doc.canonicalUrl, doc.id);
     this.docTermMaps.set(doc.id, termWeights);
@@ -1592,6 +1622,7 @@ export class LocalDocumentIndex {
     this.normalizedFields.delete(docId);
     this.totalDocLength = Math.max(0, this.totalDocLength - dl);
     this.canonicalToId.delete(existing.canonicalUrl);
+    this.storedBytes -= this.bytes(existing);
     this.documents.delete(docId);
     if (this.documents.size === 0) {
       this.totalDocLength = 0;

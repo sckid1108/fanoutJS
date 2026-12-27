@@ -1,6 +1,7 @@
+import { FanoutError } from "../errors.js";
 import { unwrapSearchRedirectUrl } from "../fusion/canonical-url.js";
 
-export class SsrfBlockedError extends Error {
+export class SsrfBlockedError extends FanoutError {
   public readonly url: string;
   public readonly hostname: string;
   public readonly reason: string;
@@ -321,6 +322,7 @@ export interface ValidatedConnectTarget {
   parsedUrl: URL;
   pinnedAddress?: string;
   pinnedFamily?: 4 | 6;
+  validatedAddresses?: Array<{ address: string; family: 4 | 6 }>;
 }
 
 /**
@@ -388,6 +390,7 @@ export async function resolveAndValidateConnectAddress(
       parsedUrl,
       pinnedAddress: selected.address,
       pinnedFamily: selected.family,
+      validatedAddresses: normalizedCandidates,
     };
   }
 

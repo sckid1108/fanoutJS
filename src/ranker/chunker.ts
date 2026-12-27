@@ -204,6 +204,6 @@ export function splitIntoSentences(text: string): string[] {
   const parts = text
     .replace(/\s+/g, " ")
     .trim()
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'`[(])/g);
+    .split(/(?<=[。！？])\s*|(?<=[.!?])\s+(?=[\p{Lu}\p{N}\p{Lo}"'`[(])/gu);
   return parts.map((p) => p.trim()).filter(Boolean);
 }

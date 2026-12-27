@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.0.0] - 2026-12-27
+
+- The [migration guide](docs/MIGRATION.md) covers the smaller root API, `/compat` and explicit provider lists.
+- Keep 60 keyless engines and optional API accounts. Improve question, plural, model number, mixed-script and image matching. Report partial matches and routing outcomes. Add optional preview validation.
+- Default to exact searches and six-hour freshness for unknown queries. Separate deadline failures, access denial, opaque redirects and authoritative removals.
+- Bound reader work, robots parsing, local index growth and memory caches. Improve character decoding, redirect cleanup and validated address failover.
+- Add scoped transports, typed errors, partial settings, custom engine IDs and more search tool options. Require explicit MCP config and limit default tool output.
+- Build Git installs, bundle the tested DOM parser and remove the unused extension offscreen document. Extend the live benchmark to 30 general and 44 image queries.
+
 ## [1.1.6] - 2026-12-27
 
 - Route agent, general and image searches by subject. Start backups on weak results or slow responses. Stop surplus requests and retain completed matches at the deadline.

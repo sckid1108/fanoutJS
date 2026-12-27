@@ -2,8 +2,6 @@ import { NativeFetchTransport } from "../src/transport/fetch-transport.js";
 import type {
   FetchTransport,
   TransportRequest,
-  WebFetchOptions,
-  WebSearchOptions,
 } from "../src/types.js";
 
 interface MessageSender {
@@ -28,14 +26,7 @@ interface ChromeApi {
       ): void;
     };
   };
-  offscreen?: {
-    hasDocument?(): Promise<boolean>;
-    createDocument(opts: {
-      url: string;
-      reasons: string[];
-      justification: string;
-    }): Promise<void>;
-  };
+
 }
 
 export function isAuthorizedInternalSender(
@@ -66,31 +57,7 @@ export function createBackgroundMessageHandler(
   extChrome: ChromeApi,
   transport: FetchTransport = new NativeFetchTransport()
 ) {
-  let creatingOffscreen: Promise<void> | null = null;
   const requests = new Map<string, AbortController>();
-
-  async function ensureOffscreenDocument(): Promise<void> {
-    if (!extChrome.offscreen) return;
-    if (extChrome.offscreen.hasDocument && (await extChrome.offscreen.hasDocument())) {
-      return;
-    }
-    if (!creatingOffscreen) {
-      creatingOffscreen = extChrome.offscreen
-        .createDocument({
-          url: "offscreen.html",
-          reasons: ["DOM_PARSER"],
-          justification:
-            "Parse fetched HTML/XML via native Blink DOMParser, @mozilla/readability, and turndown.",
-        })
-        .catch(() => {
-          // Ignore if document already exists
-        })
-        .finally(() => {
-          creatingOffscreen = null;
-        });
-    }
-    await creatingOffscreen;
-  }
 
   return function handleIncomingMessage(
     msg: Record<string, unknown>,
@@ -133,32 +100,6 @@ export function createBackgroundMessageHandler(
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
         return false;
       }
-    }
-
-    if (msg.type === "FANOUT_WEB_SEARCH" || msg.type === "FANOUT_WEB_FETCH") {
-      if (msg.type === "FANOUT_WEB_FETCH") {
-        try {
-          assertHttpOrHttpsUrl(msg.url);
-        } catch (err) {
-          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
-          return false;
-        }
-      }
-      void (async () => {
-        try {
-          await ensureOffscreenDocument();
-          const forwarded = await extChrome.runtime.sendMessage({
-            ...msg,
-            type:
-              msg.type === "FANOUT_WEB_SEARCH" ? "OFFSCREEN_WEB_SEARCH" : "OFFSCREEN_WEB_FETCH",
-            options: msg.options as WebSearchOptions | WebFetchOptions | undefined,
-          });
-          sendResponse(forwarded);
-        } catch (err) {
-          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
-      })();
-      return true;
     }
   };
 }

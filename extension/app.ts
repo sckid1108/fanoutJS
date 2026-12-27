@@ -221,7 +221,13 @@ export function initExtensionApp(
           img.loading = "lazy";
           img.referrerPolicy = "no-referrer";
           img.style.cssText = "max-width:100%;max-height:220px;object-fit:contain";
-          img.addEventListener("error", () => { img.hidden = true; }, {once:true});
+          img.addEventListener("error", () => {
+            const fallback = normalizeHttpUrl(r.mediaUrl || "");
+            if (fallback && fallback !== preview) {
+              img.addEventListener("error", () => { img.hidden = true; }, {once:true});
+              img.src = fallback;
+            } else img.hidden = true;
+          }, {once:true});
           img.src = preview;
           card.appendChild(img);
           p.textContent = [r.author, r.metadata?.license, p.textContent].filter(Boolean).join(" · ");

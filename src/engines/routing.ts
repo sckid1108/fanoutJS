@@ -1,11 +1,14 @@
 import type { EngineContext, EngineId, EngineRunOutcome, RawEngineHit, WebSearchOptions, FanoutSettings } from "../types.js";
-import { ENGINE_PRESETS } from "../config/settings.js";
 import type { EngineRegistry } from "./engine-registry.js";
 import { canonicalizeUrl } from "../fusion/canonical-url.js";
 
-const filler = new Set("a an the of to and in on for from with what which is are can i me please how when where why who do does did tell about show find search get latest current today news official website open opening hours time times near prices price photos photo picture pictures images image".split(" "));
-const tokens = (s: string) => s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+(?:[+#]+)?/gu) ?? [];
-const stem = (w: string) => /^[a-z]{4,}s$/.test(w) && !w.endsWith("ss") ? w.slice(0, -1) : w;
+import { stemToken as stem } from "../ranker/bm25.js";
+
+const filler = new Set("my much best too after any it should would could help need guide a an the of to and in on for from with what which is are can i me please how when where why who do does did tell about show find search get latest current today news official website open opening hours time times near prices price photos photo picture pictures images image".split(" "));
+const tokens = (s: string) => s.normalize("NFKC").toLowerCase()
+  .replace(/夕陽|夕焼け|日没|落日/g, "夕日")
+  .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)|([^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)/gu, " $& ")
+  .match(/[\p{L}\p{M}\p{N}]+(?:[+#]+)?/gu) ?? [];
 
 export interface SearchPlan {
   primary: EngineId[];
@@ -16,15 +19,16 @@ export interface SearchPlan {
 }
 
 export function planSearch(query: string, settings: FanoutSettings, options: WebSearchOptions | undefined, registry: EngineRegistry): SearchPlan | undefined {
-  if (options?.engines !== undefined || options?.categories !== undefined || options?.adaptive === false) return;
+  if (options?.engines !== undefined || options?.categories !== undefined || settings.allowedEngines || (options?.adaptive ?? settings.adaptive) === false) return;
   const preset = options?.preset ?? settings.defaultPreset;
   if (!["agent", "general", "images"].includes(preset)) return;
-  if (!options?.preset && settings.engines.join() !== ENGINE_PRESETS[preset].join()) return;
   const image = preset === "images" || (preset === "agent" &&
     /^(?:(?:please |can you |could you )?(?:show|find|get|display)(?: me)? )?(?:some |a |an )?(?:pictures?|photos?|images?) (?:of|for) /i.test(query));
   const subject = image ? query.replace(/^.*?\b(?:pictures?|photos?|images?)\s+(?:of|for)\s+/i, "").trim() || query : query;
-  const all = tokens(subject);
-  const terms = all.filter(w => !filler.has(w) || (image && ["news", "current", "open", "time", "price"].includes(w)));
+  const negatives = Array.from(subject.matchAll(/(?:^|\s)-([\p{L}\p{N}]+)/gu), x => stem(x[1]));
+  const termsSubject = image ? subject : subject.replace(/^(?:如何|怎么|怎樣|怎样)(?=\p{Script=Han})/u, "");
+  const all = tokens(termsSubject.replace(/(?:^|\s)-[\p{L}\p{N}]+/gu, " "));
+  const terms = all.filter(w => image ? !["a","an","the","of","for","on","in","at","and","with","photos","images","pictures"].includes(w) : !filler.has(w));
   const words = [...new Set((terms.length ? terms : all).map(stem))];
   const contains = (s: string, w: string) => s.includes(" " + w + " ") ||
     (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w) && s.includes(w));
@@ -35,32 +39,64 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
     const host = target.hostname;
     const mdn = host === "developer.mozilla.org";
     const text = image ? title : title + tokens(hit.snippet).map(stem).join(" ") + " " + (mdn ? "javascript " : "");
+    if (negatives.some(w => contains(text, w))) return 0;
     const missing = words.filter(w => !contains(text, w));
-    if (!words.length || missing.some(w => /\p{N}/u.test(w) || w.length === 1)) return 0;
-    if (missing.length > Math.floor(words.length / (image ? 5 : 3))) return 0;
+    if (!words.length || missing.some(w => w.length === 1 || (/\p{N}/u.test(w) && (image || !/^(19|20)\d\d$/.test(w))))) return 0;
+    if (image && missing.length > Math.floor(words.length / 5)) return 0;
+    if (!image && missing.length) {
+      // Keep a meaningful partial match only as a backup. A date alone is never a subject.
+      const matched = words.filter(w => !missing.includes(w) && !/^(19|20)\d\d$/.test(w));
+      const identifier = matched.some(w => /\d/.test(w) && /\p{L}/u.test(w));
+      const compound = missing.some(w => {
+        if (!/\p{Script=Han}/u.test(w) || w.length < 3) return false;
+        let pairs = 0;
+        for (let n = 1; n < w.length; n++) if (text.includes(w.slice(n-1,n+1))) pairs++;
+        return pairs >= Math.floor(w.length / 2);
+      });
+      if (compound && (matched.length || words.length === 1)) return 0.85;
+      if (!matched.some(w => contains(title,w)) || (!identifier && matched.length < 2)) return 0;
+      if (matched.length < words.length * 0.4 && !identifier) return 0;
+      return 0.8;
+    }
     // Bare one-word searches also match surnames, municipalities and brands.
     // For file names require the subject at the front. For other sources prefer it there.
     const leadingSubject = title.startsWith(" " + words[0]);
     if (image && hit.engine === "wikicommons_images" && words.length === 1 && !leadingSubject) return 0;
+    // A taxon like "blue whale catfish" is a different animal from a blue whale.
+    if (image && hit.engine === "inaturalist" && title !== phrase) return 0;
     const titleHits = words.filter(w => contains(title, w)).length;
     if (!titleHits && (image || !text.includes(phrase))) return 0;
     const transactional = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/i.test(query);
     const intentHit = /\b(price|pricing|cost|tickets?|hours|opening|address|schedule)\b/.test(title);
     if (!image && transactional && titleHits < words.length && !intentHit) return 0;
+    const primaryDocs = !image && (host.startsWith("docs.") || host.startsWith("developer.") ||
+      words.some(w => w.length > 2 && host.split(".").includes(w)));
+    const merchandise = !image && /\b(poster|merchandise|wallpaper|coupon|collectible|shirt|gift)\b/.test(title)
+      && !/\b(poster|merchandise|wallpaper|coupon|collectible|shirt|gift)\b/.test(subject);
     const authority = /(?:^|\.)(?:gov|edu|gov\.uk|developer\.mozilla\.org|docs\.python\.org)$/.test(host);
     const aggregator = !image && (hit.engine === "wikidata" || host === "news.google.com");
     const focus = image ? 0 : all.filter(w => filler.has(w) && w.length > 3 && contains(text, stem(w))).length;
     if (image && /\b(?:anniversary|celebration|commemoration|reunion|logo|merchandise)\b/i.test(hit.title)
       && !/\b(?:anniversary|celebration|commemoration|reunion|logo|merchandise)\b/i.test(subject)) return 0;
     const entity = image && title === phrase && (hit.engine === "wikidata_images" || hit.engine === "inaturalist");
+    if (image && hit.engine === "wikicommons_images" && /\d/.test(subject) &&
+      /^\s*(?:19|20)\d\d\b/.test(hit.title) && !/\b(?:19|20)\d\d\b/.test(subject) &&
+      !leadingSubject && /\s-\d+\s*$/.test(hit.title)) return 0;
     const path = target.pathname.toLowerCase().split("/").filter(Boolean);
     const reference = mdn && words.some(w => path.at(-1) === w && path.at(-2) !== w && w !== "javascript");
     const official = title.includes(" official ") && titleHits === words.length;
-    const detail = image && /\b(gear|cockpit|window|patch|part|replica|model|display|booster|production)\b/.test(title)
-      && !/\b(gear|cockpit|windows?|patch|part|replica|model|display|boosters?|production)\b/i.test(subject);
-    return 1 + titleHits / words.length + (title === phrase ? 1.5 : title.includes(phrase) ? 0.6 : 0)
+    const guide = !image && /\b(guide|documentation|docs)\b/i.test(query);
+    const installTarget = !image && /安装|\binstall\b/i.test(subject) && !/模块|依赖|\b(?:modules?|dependencies|packages?)\b/i.test(subject);
+    const addOn = installTarget && /模块|依赖|\b(?:module|dependency|package)\b/i.test(title);
+    if (addOn) return 0.8;
+    const tutorial = guide && /\b(install|guide|tutorial|documentation|docs|manual)\b/.test(title);
+    const supportThread = guide && /\b(issue|error|bug|failure|problem|forum)\b/.test(title);
+    const detail = image && /\b(gear|cockpit|engine|window|patch|part|replica|model|display|booster|produc(?:t|tion)|wheel|interior|manual|diagram)\b/.test(title)
+      && !/\b(gear|cockpit|engines?|windows?|patch|parts?|replica|model|display|boosters?|production|wheels?|interior|manual|diagram)\b/i.test(subject);
+    return 1 + titleHits / words.length + (primaryDocs ? 1.8 : 0) - (merchandise ? 2 : 0) + (title === phrase ? 1.5 : title.includes(phrase) ? 0.6 : 0)
+      + (tutorial ? 1.5 : 0) - (supportThread ? 3 : 0) + (guide && primaryDocs ? 2 : 0)
       + (authority ? 1.5 : 0) - (aggregator ? 1.2 : 0) + Math.min(2, focus) * 0.45 + (official ? 2.5 : 0)
-      + (entity || reference ? 2 : 0) + (image && leadingSubject ? 0.8 : 0) - (detail ? 1 : 0) - (missing.length ? 1.5 : 0)
+      + (entity || reference ? 2 : 0) + (image && leadingSubject ? 0.8 : 0) - (detail ? 2.4 : 0) - (missing.length ? 1.5 : 0)
       + (!image && transactional && intentHit ? 3 : 0)
       + (!image && /\bclinical trial\b/i.test(query) && title.includes(" clinical trial ") ? 1.6 : 0)
       + (!image && text.includes(phrase) && titleHits === words.length ? 0.3 : 0);
@@ -93,7 +129,9 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
 // Detach uncooperative adapters after the common deadline, preserving completed results.
 export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: EngineContext, limit: number) {
   const hits: RawEngineHit[] = [], outcomes: EngineRunOutcome[] = [], warnings: string[] = [];
+  const partial: RawEngineHit[] = [];
   const controller = new AbortController();
+  let deadlineReached = false;
   const signal = controller.signal;
   const goal = Math.min(5, Math.max(1, limit));
   const distinct = new Set<string>();
@@ -102,12 +140,12 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
   const launched = new Set<EngineId>();
   const started = Date.now();
   let pending = 0, backup = false;
-  const cancel = () => controller.abort();
+  const cancel = () => controller.abort(deadlineReached ? "deadline" : undefined);
   let finish!: () => void;
   const done = new Promise<void>(resolve => { finish = resolve; });
   signal.addEventListener("abort", finish, { once: true });
   ctx.signal?.addEventListener("abort", cancel, { once: true });
-  const deadline = setTimeout(cancel, ctx.timeoutMs);
+  const deadline = setTimeout(() => { deadlineReached = true; cancel(); }, ctx.timeoutMs);
   const hedge = setTimeout(() => distinct.size >= goal ? finish() : startBackup(), Math.min(900, ctx.timeoutMs / 2));
 
   function startBackup() {
@@ -128,9 +166,10 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
         warnings.push(...batch.warnings);
         for (const hit of batch.hits) {
           const quality = plan.score(hit);
-          if (!quality || (plan.image && !hit.mediaUrl && !hit.thumbnailUrl)) continue;
+          if (quality <= 0 || (plan.image && !hit.mediaUrl && !hit.thumbnailUrl)) continue;
+          if (!plan.image && quality < 1) { partial.push(hit); continue; }
           hits.push(hit);
-          if (quality >= 2) {
+          if (quality >= 2 && id !== "artic") {
             // Several pages from one encyclopedia do not replace a general web search.
             const host = new URL(hit.url).hostname;
             const key = plan.image ? hit.mediaUrl || hit.thumbnailUrl! : canonicalizeUrl(hit.url);
@@ -165,10 +204,27 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
     ctx.signal?.removeEventListener("abort", cancel);
     controller.abort();
   }
+  const taxon = plan.image && hits.some(h => h.engine === "inaturalist");
+  if (taxon) {
+    for (let j = hits.length - 1; j >= 0; j--) {
+      const h = hits[j];
+      const place = h.engine === "wikidata_images" && /\b(parish|village|municipality|commune|district|town|settlement|album|video game)\b/i.test(h.snippet);
+      const product = !/\d/.test(plan.query) && /\b[a-z]+[- ]?\d+[a-z]*\b/i.test(h.title);
+      if (place || product) hits.splice(j, 1);
+    }
+  }
+  if (!hits.length && partial.length) {
+    hits.push(...partial);
+    warnings.push("Only partial subject matches were found. Verify details against the source.");
+  } else if (!hits.length && outcomes.some(o => o.hitCount)) {
+    warnings.push("Providers returned candidates but none matched the requested subject.");
+  }
   for (const id of launched) if (!outcomes.some(o => o.engine === id)) {
+    const stopReason = deadlineReached ? "deadline" : ctx.signal?.aborted ? "cancelled" : "satisfied";
+    if (deadlineReached) registry.recordDeadline(id, Date.now() - started);
     outcomes.push({
       engine: id, ok: false, hitCount: 0, elapsedMs: Date.now() - started,
-      skippedReason: "stopped", error: distinct.size >= goal ? "Enough matches" : "Search deadline"
+      skippedReason: "stopped", stopReason, error: deadlineReached ? "Search deadline" : "Enough matches"
     });
   }
   return { hits, outcomes, warnings };

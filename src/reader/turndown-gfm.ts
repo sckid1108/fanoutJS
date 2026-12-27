@@ -154,7 +154,8 @@ function extractFullPreCodeText(preEl: Element): string {
  */
 export function htmlToCleanMarkdown(
   cleanHtml: string,
-  options?: HtmlToMarkdownOptions
+  options?: HtmlToMarkdownOptions,
+  dom?: import("../types.js").DomParserProvider
 ): string {
   if (!cleanHtml || !cleanHtml.trim()) return "";
 
@@ -173,6 +174,13 @@ export function htmlToCleanMarkdown(
   });
 
   service.use(gfm);
+  // linkedom has no HTMLTableElement.rows. Avoid mutating any DOM prototypes.
+  service.addRule("portableTable", {
+    filter: node => node.nodeName === "TABLE" && !(node as HTMLTableElement).rows,
+    replacement(content, node) {
+      return (node as Element).querySelector("tr th") ? "\n\n" + content.trim() + "\n\n" : (node as Element).outerHTML;
+    }
+  });
 
   // Preserve language hints on <pre><code> blocks
   service.addRule("fencedCodeWithLanguage", {
@@ -258,7 +266,8 @@ export function htmlToCleanMarkdown(
     });
   }
 
-  const rawMd = service.turndown(cleanHtml);
+  const input = dom ? dom.parseHtml("<!doctype html><html><body>" + cleanHtml + "</body></html>").body : undefined;
+  const rawMd = service.turndown(input ?? cleanHtml);
 
   return normalizeWhitespaceOutsideFencedCode(rawMd);
 }
