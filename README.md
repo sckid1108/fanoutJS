@@ -21,11 +21,11 @@ Zero-key, pure-TypeScript **SearXNG-style metasearch fan-out**, **Reciprocal Ran
 
 ---
 
-## Installing 2.0.0 revision 3
+## Installing 2.0.0 revision 4
 
-The revision tag is `v2.0.0+rev.3`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
+The revision tag is `v2.0.0+rev.4`. Both the package and MV3 extension report `2.0.0`. To update an unpacked extension, extract the revision ZIP into its own folder and load that folder. For Git installs, pin the revision tag below.
 
-Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.3) for installs without build scripts.
+Read the [migration guide](./docs/MIGRATION.md) for the new entry points, cache defaults and provider restrictions. Use Node 22.13+ and the [prebuilt release](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.4) for installs without build scripts.
 
 ~~~js
 import { FanoutClient } from "@argon/fanout-js";
@@ -37,6 +37,12 @@ console.log(web.results[0]?.url, photos.results[0]?.thumbnailUrl || photos.resul
 ~~~
 
 Search needs no credentials. Each enabled provider can see your query. Set `settings.engines` to constrain all requests. Search cache lookups match exact normalized queries by default. The optional `verifyPreview` callback lets a trusted host check image availability before display. Rankings estimate topical relevance using metadata. Inspect the image and its license before reuse.
+
+### Web relevance in revision 4
+
+Adaptive web searches prefer titles that retain compound subjects such as `object-fit` when only partial matches are available. Longer queries favor titles covering multiple subject words. Broader partial matches remain a fallback when no focused title qualifies. Results can be shorter than `maxResults`. Check `confidence` and `warnings` before relying on partial evidence.
+
+Dated searches recognize common three-letter English month abbreviations. Multiple paths to the same article can collapse into one result when the publisher, descriptive URL slug and normalized heading agree. The grouping runs after live page checks and leaves local documents and image results alone.
 
 ### SafeSearch and page images
 
@@ -131,7 +137,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 ```json
 {
   "dependencies": {
-    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.3"
+    "@argon/fanout-js": "github:sckid1108/fanoutJS#v2.0.0+rev.4"
   }
 }
 ```
@@ -140,7 +146,7 @@ Install from GitHub, a packed release tarball, or a local workspace path in `pac
 
 ### 2. Search, Read Full Pages, and Export (`Node.js` / `Bun` / `Deno`)
 
-Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-3).
+Use `await FanoutClient.create()` in Node.js to load the bundled DOM parser. The default transport validates DNS results and pins connections to approved addresses. Check `client.getStatus().readerWorkerAvailable` to see whether large HTML pages can use the separate Node worker. See [worker configuration and index recovery](docs/MIGRATION.md#revision-4).
 
 ```ts
 import { readFileSync } from "node:fs";

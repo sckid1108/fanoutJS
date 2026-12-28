@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.0.0 revision 4](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.4) - 2026-12-27
+
+Pin `v2.0.0+rev.4`. The package and MV3 manifest remain at `2.0.0`. All 60 default providers still work without API keys.
+
+### Changed
+
+- Prefer direct title matches over incidental keyword overlap in adaptive web fallback results. Preserve compound subjects such as `object-fit` and accept common abbreviated English months in queries with years.
+- Collapse matching article aliases within a publisher after live page checks. Preserve independent publishers and avoid backfilling from unchecked preview candidates.
+- Separate search caches from earlier rankings and continue recognizing older entries during invalidation. No manual cache reset is required.
+
+---
+
 ## [2.0.0 revision 3](https://github.com/sckid1108/fanoutJS/releases/tag/v2.0.0%2Brev.3) - 2026-12-27
 
 Pin `v2.0.0+rev.3`. The package and MV3 manifest remain at `2.0.0` and all 60 default adapters remain keyless.

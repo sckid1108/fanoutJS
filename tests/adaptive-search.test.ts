@@ -35,6 +35,45 @@ const basics: EngineId[] = ["duckduckgo", "duckduckgo_extra", "wikipedia", "wiki
 const providers = (f: (id: EngineId) => EngineDefinition["search"]) => basics.map(id => provider(id, f(id)));
 
 describe("adaptive general search", () => {
+  it("keeps compound subjects in fallback results without requiring every qualifier", async () => {
+    const client = new FanoutClient({transport: empty.transport, extraEngines: providers(id => async () => id === "bing" ? [
+      hit(id, "background-size CSS property | MDN"),
+      hit(id, "CSS text-fit | MDN", 2),
+      hit(id, "CSS object-fit: contain or cover", 3),
+      hit(id, "Object fit basics", 4)
+    ] : [])});
+    const r = await client.webSearch("MDN CSS object-fit contain vs cover", {...opts, preset: "general"});
+    expect(r.results.map(x => x.title).sort()).toEqual(["CSS object-fit: contain or cover", "Object fit basics"]);
+    expect(r.results.every(x => x.confidence === "partial")).toBe(true);
+    const fallback = await client.webSearch("CSS image-sizing background", {...opts, preset: "general"});
+    expect(fallback.results.map(x => x.title)).toContain("background-size CSS property | MDN");
+  });
+
+  it("keeps abbreviated dates in primary sources alongside full month matches", async () => {
+    const client = new FanoutClient({transport: empty.transport, extraEngines: providers(id => async () => id === "bing" ? [
+      {...hit(id, "Voyager 2 at Neptune"), snippet: "NASA flyby August 1989"},
+      {...hit(id, "Voyager 2 Neptune flyby - NASA", 2), snippet: "On Aug. 25, 1989", url: "https://www.nasa.gov/history/encounter"}
+    ] : [])});
+    const r = await client.webSearch("NASA Voyager 2 Neptune flyby August 1989", opts);
+    expect(r.results.map(x => x.url)).toEqual(["https://www.nasa.gov/history/encounter", "https://example.org/bing/1"]);
+  });
+
+  it("prefers focused partial titles and collapses same-publisher article aliases", async () => {
+    const slug = "30-years-ago-voyager-2s-historic-neptune-flyby";
+    const client = new FanoutClient({transport: empty.transport, extraEngines: providers(id => async () => id === "bing" ? [
+      {...hit(id, "List of NASA missions"), snippet: "Voyager 2 visited Neptune"},
+      {...hit(id, "Neptune", 2), snippet: "Voyager 2 flyby 1989"},
+      {...hit(id, "Voyager 2 at Neptune", 3), url: "https://archive.org/a"},
+      {...hit(id, "30 Years Ago: Voyager 2’s Historic Neptune Flyby - NASA", 4), url: "https://www.nasa.gov/feature/" + slug},
+      {...hit(id, "30 Years Ago: Voyager 2's Historic Neptune Flyby", 5), url: "https://www.jpl.nasa.gov/news/" + slug + "/"},
+      {...hit(id, "30 Years Ago: Voyager 2's Historic Neptune Flyby", 6), url: "https://other.org/news/" + slug}
+    ] : [])});
+    const r = await client.webSearch("NASA Voyager 2 Neptune flyby August 1989", opts);
+    expect(r.results.map(x => new URL(x.url).hostname.replace(/^www\.(jpl\.)?/, "")).sort())
+      .toEqual(["archive.org", "nasa.gov", "other.org"]);
+    expect(r.synthesizedContextMarkdown).not.toContain("List of NASA missions");
+  });
+
   it("restricts archive matches to the quoted title to prevent incidental transcript matches", async () => {
     const { transport, requests } = fake(() => ({ response: { docs: [{ identifier: "apollo11", title: "Apollo 11" }] } }));
     const r = await new FanoutClient({ transport }).webSearch("Apollo 11", { ...opts, engines: "internet_archive" });
@@ -348,7 +387,7 @@ describe("image lookup", () => {
     }
   });
   it("recognizes adaptive and fixed search scopes during namespace invalidation", () => {
-    for (const scope of ["standard|v2r3-exact|bing|adaptive-v2-live:bing|fixed-list|", "verified|v2r3-similar|bing|", "standard|v2-exact|bing|"]) {
+    for (const scope of ["standard|v2r4-exact|bing|adaptive-v2-live:bing|fixed-list|", "verified|v2r4-similar|bing|", "standard|v2r3-exact|bing|adaptive-v2-live:bing|fixed-list|", "verified|v2r3-similar|bing|", "standard|v2-exact|bing|"]) {
       expect(isKeyInSearchNamespace("search:" + scope + "lang=en|safe=off")).toBe(true);
       expect(isKeyInSearchNamespace("search:ns=team|" + scope + "lang=en|safe=off", "team")).toBe(true);
       expect(isKeyInSearchNamespace("search:ns=team|beta|" + scope + "lang=en|safe=off", "team")).toBe(false);

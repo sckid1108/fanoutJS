@@ -1,6 +1,10 @@
 # fanoutJS 2.0.0 search configuration
 
-## Revision 3 behavior
+## Revision 4 behavior
+
+Adaptive web searches prefer titles that retain compound subjects such as `object-fit` when only partial matches are available. Longer queries favor titles covering multiple subject words. Broader partial matches remain a fallback when no focused title qualifies. Results can be shorter than `maxResults`. Check `confidence` and `warnings` before relying on partial evidence.
+
+Dated searches recognize common three-letter English month abbreviations. Multiple paths to the same article can collapse into one result when the publisher, descriptive URL slug and normalized heading agree. The grouping runs after live page checks and leaves local documents and image results alone.
 
 Inspect `response.routing` and `response.engineOutcomes` for each request. A health check reports endpoint behavior for one canary query. Test a representative query and inspect the actual page or picture before drawing conclusions about relevance. Node requests identify fanoutJS by version. Rate limits, challenge pages and empty results vary by source.
 
@@ -26,7 +30,7 @@ With deep reading enabled, adaptive web search omits HTTP 404, 410 and 451 respo
 
 For shopping queries without a year, dated pages more than two calendar years old rank below comparable current or undated results. Check the actual offer and date. Documentation queries can recover a single adjacent letter swap when the corrected term appears in both the title and domain. Bing receives optimization levels without the leading minus sign on supported compiler queries. MDN can receive a narrower API topic. The returned query stays as entered.
 
-Pin `v2.0.0+rev.3` for these changes. Provider cooldowns use valid `Retry-After` seconds or HTTP dates on blocked responses. A CAPTCHA is an access block. A client-rendered page with only a translation string for “no results” is an error. Neither proves there are no matches. Use a representative web query such as `USB connections` for web engines and a visible subject such as `red panda` for image engines.
+Pin `v2.0.0+rev.4` for these changes. Provider cooldowns use valid `Retry-After` seconds or HTTP dates on blocked responses. A CAPTCHA is an access block. A client-rendered page with only a translation string for “no results” is an error. Neither proves there are no matches. Use a representative web query such as `USB connections` for web engines and a visible subject such as `red panda` for image engines.
 
 ## Keyless operation
 
