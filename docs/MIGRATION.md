@@ -1,11 +1,12 @@
 # Upgrading to fanoutJS 2.0.0
 
-## Revision 3
+## Revision 4
 
-Install the `v2.0.0+rev.3` Git tag or its assets to update an existing 2.0.0 installation. All 2.0.0 builds return `FANOUT_VERSION === "2.0.0"`. For a Git dependency, use `github:sckid1108/fanoutJS#v2.0.0+rev.3` and refresh the consuming project's lockfile when upgrading.
+Install the `v2.0.0+rev.4` Git tag or its assets to update an existing 2.0.0 installation. All 2.0.0 builds return `FANOUT_VERSION === "2.0.0"`. For a Git dependency, use `github:sckid1108/fanoutJS#v2.0.0+rev.4` and refresh the consuming project's lockfile when upgrading.
 
-To update the unpacked extension, extract the revision 3 ZIP into a separate folder and load that folder. The filename is shared across revisions, so check the release tag before downloading.
+To update the unpacked extension, extract the revision 4 ZIP into a separate folder and load that folder. The filename is shared across revisions, so check the release tag before downloading.
 
+- Search cache keys use `v2r4` to avoid replaying earlier rankings. No manual cache purge or new API keys are needed. Clients should handle fewer web results than the requested limit and keep the partial-match warning visible.
 - HTML image extraction now defaults to **on**. If your existing `settings.yml` has `reader.include_images: false`, that explicit setting still wins. Keep it for text-only applications or use `includeImages: false` per fetch. Review remote image loading before rendering Markdown.
 - Use `safeSearch: false` or `safe_search: false` for Off. An omitted setting preserves default behavior. The extension has a separate Off choice. Providers may enforce restrictions.
 - No API keys or index rebuild are required. Earlier search and page caches may miss once as the new cache keys take effect.
@@ -26,7 +27,7 @@ To update the unpacked extension, extract the revision 3 ZIP into a separate fol
 Use Node 22.13 or newer. For development use a supported even-numbered Node release, `npm ci`, `npm run build:release` and `npm test`. Git installs need lifecycle scripts. For production with scripts disabled use the compiled archive.
 
 ~~~sh
-npm install --ignore-scripts https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0%2Brev.3/argon-fanout-js-2.0.0.tgz
+npm install --ignore-scripts https://github.com/sckid1108/fanoutJS/releases/download/v2.0.0%2Brev.4/argon-fanout-js-2.0.0.tgz
 ~~~
 
 The Node reader lazily loads `dist/reader/dom-runtime.js`. Linkedom is now a build dependency. This preserves the tested htmlparser2 and domutils versions in downstream installs. See `dist/reader/THIRD_PARTY.txt`. Ship the entire dist directory including the extraction worker.

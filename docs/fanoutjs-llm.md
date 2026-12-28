@@ -6,11 +6,11 @@
 
 ---
 
-## Revision 3 integration checks
+## Revision 4 integration checks
 
-Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 3 deployment](MIGRATION.md#revision-3).
+Adaptive web searches can return fewer links after title matching and publisher deduplication. Use `response.routing` for concurrent calls. Surface `warnings` and `confidence: "partial"` when evidence is weak. A map can return an empty list with a complexity warning. Validate settings before dispatch. Numeric limits must be finite integers and a conflicting engine allowlist fails early. Handle `IndexCapacityError` during new writes and keep the durable copy on any restore failure. Large HTML documents use a worker when configured in Node. See [revision 4 deployment](MIGRATION.md#revision-4).
 
-Pin `v2.0.0+rev.3`. For answers that require live sources, request a positive `deepReadTopN` and use `forceFresh: true` when cached content is unsuitable. A result promoted after a removal can lack a read status.
+Pin `v2.0.0+rev.4`. For answers that require live sources, request a positive `deepReadTopN` and use `forceFresh: true` when cached content is unsuitable. A result promoted after a removal can lack a read status.
 
 | Evidence | How to use it |
 |---|---|

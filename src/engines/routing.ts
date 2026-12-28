@@ -10,6 +10,9 @@ const tokens = (s: string): string[] => s.normalize("NFKC").toLowerCase()
   .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)|([^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+)/gu, " $& ")
   .match(/[\p{L}\p{M}\p{N}]+(?:[+#]+)?/gu) ?? [];
 
+// Still below 1: focused fallbacks must never stop the backup engines early.
+const focusedPartial = 0.95;
+
 export interface SearchPlan {
   primary: EngineId[];
   backup: EngineId[];
@@ -72,7 +75,17 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
   const connectors = !image && /\b(?:usb|hdmi|ethernet|thunderbolt|displayport)\b/i.test(subject) &&
     /\bconnections?\b/i.test(subject);
   const gerunds = new Set(image ? [] : terms.filter(w => /^[a-z]{3,}ing$/.test(w)).map(stem));
+  // In dated queries, provider snippets commonly shorten the month to "Aug." etc.
+  const months = new Map<string, string>();
+  if (!image && all.some(w => /^(19|20)\d\d$/.test(w))) {
+    for (const month of all) {
+      if (/^(january|february|march|april|june|july|august|september|october|november|december)$/.test(month)) {
+        months.set(stem(month), month.slice(0, 3));
+      }
+    }
+  }
   const contains = (s: string, w: string) => s.includes(" " + w + " ") ||
+    (months.has(w) && s.includes(" " + months.get(w) + " ")) ||
     (connectors && w === "connect" && /\b(?:connector|port|cable)\b/.test(s)) ||
     (gerunds.has(w) && s.includes(" " + w + "e ")) ||
     (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w) && s.includes(w));
@@ -80,6 +93,10 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
   // better than the actual manual. Require the correction in both host and title.
   const docsQuery = !image && /\b(?:tutorial|documentation|docs|manual)\b/i.test(subject);
   const phrase = " " + words.join(" ") + " ";
+  // A compound identifier is stronger evidence than unrelated matches on its halves.
+  const compounds = image ? [] : Array.from(termsSubject.replace(exclude, " ").matchAll(/\b[a-z]{2,}(?:-[a-z]{2,})+\b/gi),
+    m => " " + tokens(m[0]).map(stem).join(" ") + " ");
+  const topicWords = words.filter(w => /\p{L}/u.test(w));
   function score(hit: RawEngineHit): number {
     const title = " " + tokens(hit.title).map(stem).join(" ") + " ";
     const target = new URL(hit.url);
@@ -128,7 +145,10 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
       if (!matched.some(w => contains(title,w) || family(w))) return 0;
       // Retain one-term corrections as low-confidence web results only when no strong hit survives.
       if (!identifier && matched.length < 2) return words.length === 2 ? 0.4 : 0;
+      if (compounds.length && compounds.every(part => title.includes(part))) return focusedPartial;
       if (matched.length < words.length * 0.4 && !identifier) return 0;
+      if (!compounds.length && words.length >= 4 &&
+          topicWords.filter(titleMatch).length >= Math.max(2, Math.ceil(topicWords.length * 0.4))) return focusedPartial;
       return 0.8;
     }
     // Bare one-word searches also match surnames, municipalities and brands.
@@ -211,7 +231,7 @@ export function planSearch(query: string, settings: FanoutSettings, options: Web
 // Detach uncooperative adapters after the common deadline, preserving completed results.
 export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: EngineContext, limit: number) {
   const hits: RawEngineHit[] = [], outcomes: EngineRunOutcome[] = [], warnings: string[] = [];
-  const partial: RawEngineHit[] = [];
+  const partial: RawEngineHit[] = [], focused: RawEngineHit[] = [];
   const controller = new AbortController();
   let deadlineReached = false;
   const signal = controller.signal;
@@ -257,7 +277,10 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
         for (const hit of batch.hits) {
           const quality = plan.score(hit);
           if (quality <= 0 || (plan.image && !hit.mediaUrl && !hit.thumbnailUrl)) continue;
-          if (!plan.image && quality < 1) { partial.push(hit); continue; }
+          if (!plan.image && quality < 1) {
+            (quality === focusedPartial ? focused : partial).push(hit);
+            continue;
+          }
           hits.push(hit);
           if (quality >= 2 && id !== "artic") {
             // Several pages from one encyclopedia do not replace a general web search.
@@ -306,8 +329,8 @@ export async function runPlan(registry: EngineRegistry, plan: SearchPlan, ctx: E
       if (place || product) hits.splice(j, 1);
     }
   }
-  if (!hits.length && partial.length) {
-    hits.push(...partial);
+  if (!hits.length && (focused.length || partial.length)) {
+    hits.push(...(focused.length ? focused : partial));
     warnings.push("Only partial subject matches were found. Verify details against the source.");
   } else if (!hits.length && outcomes.some(o => o.hitCount)) {
     warnings.push("Providers returned candidates but none matched the requested subject.");

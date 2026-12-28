@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>fanoutJS (@argon/fanout-js v2.0.0 revision 3) — Architecture, Code Analysis &amp; Technical Reference</title>
+  <title>fanoutJS (@argon/fanout-js v2.0.0 revision 4) — Architecture, Code Analysis &amp; Technical Reference</title>
   <link rel="icon" type="image/png" href="./assets/fanoutjs-icon.png" />
   <style>
     :root {
@@ -859,7 +859,7 @@
         <img src="./assets/fanoutjs-icon.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;object-fit:cover" />
       </span>
       <span class="brand-title">fanoutJS Technical Reference</span>
-      <span class="version-pill">@argon/fanout-js v2.0.0 · revision 3</span>
+      <span class="version-pill">@argon/fanout-js v2.0.0 · revision 4</span>
     </div>
 
     <div class="topbar-controls">
@@ -948,10 +948,10 @@
           Where traditional search integrations either depend on paid proprietary search APIs or deploy a separate Python/Redis or compiled server daemon, <code>fanoutJS</code> executes directly inside your JavaScript/TypeScript runtime with <strong>zero API keys</strong> across all 60 default search providers and converts noisy web pages into token-budgeted GitHub-Flavored Markdown.
         </p>
 
-        <p>Revision 3 adds a SafeSearch selector and structured page images. Use <code>safeSearch: false</code> to request Off across web and image adapters. Upstream restrictions still apply. The HTML reader extracts up to 24 image references and lists up to 12 in Markdown. Set <code>includeImages: false</code> or pass <code>include_images: false</code> to <code>web_fetch</code> for text-only output.</p>
-        <p>Adaptive routing can seek a second web provider when one source fills the list. Adaptive deep reads omit dead links and likely unrelated landing pages. Check <code>liveFetchStatus</code> on each result, since replacement links may be unchecked. Use <code>response.routing</code> for per-request diagnostics. Search grouping merges default-port HTTP and HTTPS duplicates. Page storage and crawling preserve their separate identities. Large Node reads use the configured worker. The inline reader and the mapper share HTML limits. See the <a href="./MIGRATION.md#revision-3">revision guide</a>.</p>
+        <p>Revision 4 improves adaptive web fallbacks for compound terms and dated queries. It groups matching article paths from the same publisher after live checks. SafeSearch and structured page images remain configurable. Use <code>safeSearch: false</code> to request Off across web and image adapters. Upstream restrictions still apply. The HTML reader extracts up to 24 image references and lists up to 12 in Markdown. Set <code>includeImages: false</code> or pass <code>include_images: false</code> to <code>web_fetch</code> for text-only output.</p>
+        <p>Adaptive routing can seek a second web provider when one source fills the list. Adaptive deep reads omit dead links and likely unrelated landing pages. Check <code>liveFetchStatus</code> on each result, since replacement links may be unchecked. Use <code>response.routing</code> for per-request diagnostics. Search grouping merges default-port HTTP and HTTPS duplicates. Page storage and crawling preserve their separate identities. Large Node reads use the configured worker. The inline reader and the mapper share HTML limits. See the <a href="./MIGRATION.md#revision-4">revision guide</a>.</p>
         <div class="meta-bar" aria-label="Library statistics">
-          <span class="meta-item"><strong>Version:</strong> 2.0.0 revision 3</span>
+          <span class="meta-item"><strong>Version:</strong> 2.0.0 revision 4</span>
           <span class="meta-item"><strong>Search Providers:</strong> 60 keyless plus optional adapters</span>
           <span class="meta-item"><strong>Core Source:</strong> 38 TS modules</span>
           <span class="meta-item"><strong>MV3 Extension:</strong> native DOM</span>

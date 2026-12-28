@@ -8,9 +8,9 @@ This document compares **[`fanoutJS` (`@argon/fanout-js`)](https://github.com/sc
 
 ---
 
-## fanoutJS 2.0.0 revision 3
+## fanoutJS 2.0.0 revision 4
 
-This comparison describes the original provider survey. Revision 3 keeps 60 default keyless providers. Adaptive searches can consult a second web provider when only one has returned strong matches. Deep reads filter dead pages and likely irrelevant redirects. A replacement can be an unchecked snippet. The [provider guide](docs/provider-guide.md) explains how to interpret per-result status and provider cooldowns. Node ships a bundled DOM parser and an extraction worker. Browser pages use native DOM parsing. Queries are disclosed to selected providers. An explicit engine allowlist limits which providers a request can reach.
+This comparison describes the original provider survey. Revision 4 keeps 60 default keyless providers. Adaptive searches can consult a second web provider when only one has returned strong matches. Deep reads filter dead pages and likely irrelevant redirects. A replacement can be an unchecked snippet. The [provider guide](docs/provider-guide.md) explains how to interpret per-result status and provider cooldowns. Node ships a bundled DOM parser and an extraction worker. Browser pages use native DOM parsing. Queries are disclosed to selected providers. An explicit engine allowlist limits which providers a request can reach.
 
 The web and image adapters share an explicit SafeSearch Off option. Each upstream service controls its own index and restrictions. The HTML reader can also return structured images from a known page with no search engine or API key. See [provider behavior](docs/provider-guide.md#safesearch).
 

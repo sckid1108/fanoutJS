@@ -341,6 +341,31 @@ export interface SavingsMetrics {
   savingsPct: number;
 }
 
+function distinctPublisherArticles(hits: FusedSearchHit[], limit: number): FusedSearchHit[] {
+  const seen = new Map<string, string[]>();
+  const results: FusedSearchHit[] = [];
+  for (const hit of hits) {
+    if (results.length >= limit) break;
+    if (hit.engines.includes("local_index")) {
+      results.push(hit);
+      continue;
+    }
+    const url = new URL(hit.url);
+    const slug = url.pathname.split("/").filter(Boolean).at(-1);
+    if (slug && !url.search && /^[a-z0-9]+(?:-[a-z0-9]+){4,}$/i.test(slug)) {
+      const host = url.hostname.replace(/^www\./, "");
+      const title = hit.title.toLowerCase().replace(/[’']/g, "").replace(/\s+[-|–—]\s+.*$/, "").trim();
+      const key = slug + "|" + title;
+      const publishers = seen.get(key) ?? [];
+      if (title.length >= 20 && publishers.some(h => h === host || h.endsWith("." + host) || host.endsWith("." + h))) continue;
+      publishers.push(host);
+      seen.set(key, publishers);
+    }
+    results.push(hit);
+  }
+  return results;
+}
+
 export class FanoutClient {
   public readonly transport: FetchTransport;
   public readonly dom: DomParserProvider;
@@ -664,7 +689,7 @@ export class FanoutClient {
     const optionsScopeKey = [
       ...(nsToken ? [nsToken] : []),
       options?.verifyPreview ? "verified" : "standard",
-      allowSimilar ? "v2r3-similar" : "v2r3-exact",
+      allowSimilar ? "v2r4-similar" : "v2r4-exact",
       sortedEngines.join(","),
       ...(plan ? ["adaptive-v2-live:"+plan.primary.join(",")] : []),
       ...(this.settings.allowedEngines && (options?.adaptive ?? this.settings.adaptive) ? ["fixed-list"] : []),
@@ -1134,6 +1159,15 @@ export class FanoutClient {
           return outdatedOffer(trimmedQuery, hit.publishedAt) ? 1 : 0;
         };
         topResults.sort((a, b) => penalty(a) - penalty(b));
+      }
+
+      // Collapse alternate article paths only after live checks, so a dead alias
+      // cannot hide a working one. Never backfill from unchecked preview URLs.
+      if (plan && !plan.image) {
+        const selected = new Set(topResults);
+        const pool = options?.verifyPreview ? topResults :
+          [...topResults, ...fused.filter(h => !stale.has(h) && !selected.has(h))];
+        topResults = distinctPublisherArticles(pool, maxResults);
       }
 
       // Attach deferred local_index excerpts ONLY to merged hits that were NOT targeted for live deep reading (e.g. `deepReadTopN: 0`)
